@@ -160,6 +160,12 @@ const TOOL_GROUPS: Array<{
         hint: 'Click arc center, start point, then end point',
       },
       {
+        id: 'elliptical-arc',
+        label: 'Elliptical Arc',
+        icon: Orbit,
+        hint: 'Click center, then corner point defining semi-axes of elliptical arc',
+      },
+      {
         id: 'conic',
         label: 'Conic',
         icon: Spline,
@@ -278,6 +284,19 @@ export function SketchToolbarOverlay({ hud }: SketchToolbarOverlayProps) {
   const selectedSketchEntityIds = useCadStore((s) => s.selectedSketchEntityIds);
   const sketchGridSnap = useCadStore((s) => s.sketchGridSnap);
   const toggleSketchGridSnap = useCadStore((s) => s.toggleSketchGridSnap);
+  const showSketchConstraints = useCadStore((s) => s.showSketchConstraints);
+  const toggleShowSketchConstraints = useCadStore(
+    (s) => s.toggleShowSketchConstraints,
+  );
+  const showSketchExpressions = useCadStore((s) => s.showSketchExpressions);
+  const toggleShowSketchExpressions = useCadStore(
+    (s) => s.toggleShowSketchExpressions,
+  );
+  const intersectBodyIntoSketch = useCadStore(
+    (s) => s.intersectBodyIntoSketch,
+  );
+  const addSketchImageOverlay = useCadStore((s) => s.addSketchImageOverlay);
+  const imgInputRef = useRef<HTMLInputElement | null>(null);
   const exitSketchEdit = useCadStore((s) => s.exitSketchEdit);
   const alignCameraToPlane = useCadStore((s) => s.alignCameraToPlane);
   const resolvedSketchFrames = useCadStore((s) => s.resolvedSketchFrames);
@@ -605,6 +624,8 @@ export function SketchToolbarOverlay({ hud }: SketchToolbarOverlayProps) {
                   'midpoint',
                   'normal',
                   'symmetric',
+                  'pierce',
+                  'equal_curvature',
                 ] as const
               ).map((ctype) => (
                 <button
@@ -664,6 +685,20 @@ export function SketchToolbarOverlay({ hud }: SketchToolbarOverlayProps) {
               </button>
               <button
                 type="button"
+                onClick={() =>
+                  runAdvancedSketchConstraint(
+                    activeSketch.id,
+                    'curvature',
+                    selectedSketchEntityIds.slice(0, 1),
+                  )
+                }
+                title="Apply curvature constraint to selected circle"
+                className="rounded border border-teal-500/40 bg-teal-600/20 px-1.5 py-1 text-[10px] text-teal-200 hover:bg-teal-600/35 cursor-pointer"
+              >
+                Curv
+              </button>
+              <button
+                type="button"
                 onClick={() => transformSketchSelection(activeSketch.id, 5, 0, 0)}
                 title="Transform 2D: move selection +5 mm along U"
                 className="rounded border border-[#2a303c] bg-[#1c2029] px-1.5 py-1 text-[10px] text-slate-300 hover:text-white cursor-pointer"
@@ -693,11 +728,79 @@ export function SketchToolbarOverlay({ hud }: SketchToolbarOverlayProps) {
           </button>
           <button
             type="button"
+            onClick={() => intersectBodyIntoSketch(activeSketch.id)}
+            title="Intersection: slice active 3D solid with this sketch plane"
+            className="rounded border border-[#2a303c] bg-[#1c2029] px-2 py-1 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+          >
+            Intersect
+          </button>
+          <button
+            type="button"
             onClick={() => dxfInputRef.current?.click()}
             title="Insert DXF geometry into this sketch"
             className="rounded border border-[#2a303c] bg-[#1c2029] px-2 py-1 text-[11px] text-slate-300 hover:text-white cursor-pointer"
           >
             Insert DXF
+          </button>
+          <button
+            type="button"
+            onClick={() => imgInputRef.current?.click()}
+            title="Insert calibrated reference image on sketch plane"
+            className="rounded border border-[#2a303c] bg-[#1c2029] px-2 py-1 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+          >
+            Img
+          </button>
+          <input
+            ref={imgInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                const reader = new FileReader();
+                reader.onload = () => {
+                  if (typeof reader.result === 'string') {
+                    addSketchImageOverlay(activeSketch.id, {
+                      id: `img-${Date.now()}`,
+                      name: file.name,
+                      dataUrl: reader.result,
+                      cx: 0,
+                      cy: 0,
+                      width: 60,
+                      height: 45,
+                      opacity: 0.65,
+                    });
+                  }
+                };
+                reader.readAsDataURL(file);
+              }
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={toggleShowSketchConstraints}
+            title="Show constraints badges in 2D sketch viewport"
+            className={`rounded border px-1.5 py-1 text-[10px] cursor-pointer ${
+              showSketchConstraints
+                ? 'border-teal-500/50 bg-teal-500/15 text-teal-200'
+                : 'border-[#2a303c] bg-[#1c2029] text-slate-400'
+            }`}
+          >
+            Constr
+          </button>
+          <button
+            type="button"
+            onClick={toggleShowSketchExpressions}
+            title="Show dimension formula expressions"
+            className={`rounded border px-1.5 py-1 text-[10px] cursor-pointer ${
+              showSketchExpressions
+                ? 'border-pink-500/50 bg-pink-500/15 text-pink-200'
+                : 'border-[#2a303c] bg-[#1c2029] text-slate-400'
+            }`}
+          >
+            Expr
           </button>
           <input
             ref={dxfInputRef}

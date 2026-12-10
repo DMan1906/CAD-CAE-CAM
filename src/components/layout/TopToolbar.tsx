@@ -56,6 +56,8 @@ import type {
 } from '../../types/cad';
 import { CapabilitiesModal } from './CapabilitiesModal';
 import { CommandSearchModal } from './CommandSearchModal';
+import { DrawingStudioModal } from '../panels/DrawingStudioModal';
+import { RenderStudioModal } from '../panels/RenderStudioModal';
 
 export function TopToolbar() {
   const studioMode = useCadStore((s) => s.studioMode);
@@ -110,7 +112,15 @@ export function TopToolbar() {
   const addDeletePart = useCadStore((s) => s.addDeletePart);
   const addCompositePart = useCadStore((s) => s.addCompositePart);
   const addSurface = useCadStore((s) => s.addSurface);
+  const addFaceBlend = useCadStore((s) => s.addFaceBlend);
+  const addWrap = useCadStore((s) => s.addWrap);
+  const addDecal = useCadStore((s) => s.addDecal);
+  const addModifyFillet = useCadStore((s) => s.addModifyFillet);
+  const addDeleteFace = useCadStore((s) => s.addDeleteFace);
+  const addReplaceFace = useCadStore((s) => s.addReplaceFace);
   const addCurve3D = useCadStore((s) => s.addCurve3D);
+  const addDerived = useCadStore((s) => s.addDerived);
+  const addTagProfile = useCadStore((s) => s.addTagProfile);
   const addMateConnector = useCadStore((s) => s.addMateConnector);
   const addQueryVariable = useCadStore((s) => s.addQueryVariable);
   const addFrame = useCadStore((s) => s.addFrame);
@@ -123,6 +133,8 @@ export function TopToolbar() {
   const [importingCad, setImportingCad] = useState(false);
   const [showCapabilities, setShowCapabilities] = useState(false);
   const [showCommandSearch, setShowCommandSearch] = useState(false);
+  const [showDrawings, setShowDrawings] = useState(false);
+  const [showRenderStudio, setShowRenderStudio] = useState(false);
 
   const [openMenu, setOpenMenu] = useState<
     'solid' | 'modify' | 'pattern' | 'mate' | 'asm-pattern' | 'demos' | null
@@ -141,6 +153,17 @@ export function TopToolbar() {
   const startMateCreation = useCadStore((s) => s.startMateCreation);
   const addAssemblyGroup = useCadStore((s) => s.addAssemblyGroup);
   const addAssemblyPattern = useCadStore((s) => s.addAssemblyPattern);
+  const addAssemblyMirror = useCadStore((s) => s.addAssemblyMirror);
+  const assemblyTransformMode = useCadStore((s) => s.assemblyTransformMode);
+  const setAssemblyTransformMode = useCadStore(
+    (s) => s.setAssemblyTransformMode,
+  );
+  const inContextAssemblyPreview = useCadStore(
+    (s) => s.inContextAssemblyPreview,
+  );
+  const toggleInContextAssemblyPreview = useCadStore(
+    (s) => s.toggleInContextAssemblyPreview,
+  );
   const addAssemblyRelation = useCadStore((s) => s.addAssemblyRelation);
   const runInterferenceCheck = useCadStore((s) => s.runInterferenceCheck);
   const checkingInterference = useCadStore((s) => s.checkingInterference);
@@ -677,6 +700,29 @@ export function TopToolbar() {
                 <button
                   type="button"
                   onClick={() => {
+                    addDerived();
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#1c2029] cursor-pointer"
+                >
+                  <Combine className="h-3.5 w-3.5 text-indigo-300" />
+                  <span>Derived Part</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={availableSketches.length === 0}
+                  onClick={() => {
+                    addTagProfile();
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#1c2029] disabled:opacity-40 cursor-pointer"
+                >
+                  <Box className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Tag Frame Profile</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     addBox();
                     setOpenMenu(null);
                   }}
@@ -823,6 +869,72 @@ export function TopToolbar() {
                 >
                   <MinusSquare className="h-3.5 w-3.5 text-rose-400" />
                   <span>Delete Part</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addFaceBlend();
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#1c2029] cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Face Blend</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addWrap();
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#1c2029] cursor-pointer"
+                >
+                  <Layers className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Wrap Sketch on Cylinder</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addDecal();
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#1c2029] cursor-pointer"
+                >
+                  <Square className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Decal Label on Face</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addModifyFillet();
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#1c2029] cursor-pointer"
+                >
+                  <Sliders className="h-3.5 w-3.5 text-indigo-400" />
+                  <span>Modify Fillet</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addDeleteFace();
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#1c2029] cursor-pointer"
+                >
+                  <Scissors className="h-3.5 w-3.5 text-rose-400" />
+                  <span>Delete Face</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addReplaceFace();
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#1c2029] cursor-pointer"
+                >
+                  <Layers className="h-3.5 w-3.5 text-cyan-300" />
+                  <span>Replace Face</span>
                 </button>
               </div>
             )}
@@ -1038,7 +1150,7 @@ export function TopToolbar() {
                 onMouseLeave={() => setOpenMenu(null)}
                 className="absolute left-0 top-full z-50 mt-1 w-56 rounded-md border border-[#2a303c] bg-[#15181e] p-1 shadow-xl"
               >
-                {ONSHAPE_MATE_META.slice(0, 9).map((m) => (
+                {ONSHAPE_MATE_META.slice(0, 10).map((m) => (
                   <button
                     key={m.id}
                     type="button"
@@ -1139,9 +1251,84 @@ export function TopToolbar() {
                   <Copy className="h-3.5 w-3.5 text-indigo-400" />
                   <span>Circular Pattern</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addAssemblyPattern('curve');
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#1c2029] cursor-pointer"
+                >
+                  <Spline className="h-3.5 w-3.5 text-cyan-400" />
+                  <span>Curve Pattern</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addAssemblyPattern('fill');
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#1c2029] cursor-pointer"
+                >
+                  <Grid2x2 className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Fill Pattern</span>
+                </button>
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            disabled={activeAssemblyInstances.length === 0}
+            onClick={() => addAssemblyMirror('YZ', 0)}
+            title="Assembly Mirror across YZ plane"
+            className="flex items-center gap-1 rounded border border-[#2a303c] bg-[#1c2029] px-2 py-1 text-[11px] font-medium text-slate-200 hover:border-purple-500/50 hover:text-white disabled:opacity-40 cursor-pointer"
+          >
+            <FlipHorizontal2 className="h-3.5 w-3.5 text-purple-400" />
+            <span>Mirror</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setAssemblyTransformMode(
+                assemblyTransformMode === 'translate'
+                  ? 'rotate'
+                  : assemblyTransformMode === 'rotate'
+                    ? 'none'
+                    : 'translate',
+              )
+            }
+            title="Cycle interactive Move / Rotate 3D triad for selected ungrounded part"
+            className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+              assemblyTransformMode !== 'none'
+                ? 'border-sky-400/60 bg-sky-600/25 text-sky-200'
+                : 'border-[#2a303c] bg-[#1c2029] text-slate-200 hover:text-white'
+            }`}
+          >
+            <Move3d className="h-3.5 w-3.5 text-sky-400" />
+            <span>
+              {assemblyTransformMode === 'translate'
+                ? 'Move'
+                : assemblyTransformMode === 'rotate'
+                  ? 'Rotate'
+                  : 'Triad'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleInContextAssemblyPreview}
+            title="Edit Part Studio in Context (shows translucent assembly references around active part)"
+            className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+              inContextAssemblyPreview
+                ? 'border-cyan-400/60 bg-cyan-600/25 text-cyan-200'
+                : 'border-[#2a303c] bg-[#1c2029] text-slate-200 hover:text-white'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5 text-cyan-400" />
+            <span className="hidden xl:inline">In Context</span>
+          </button>
 
           <button
             type="button"
@@ -1340,6 +1527,30 @@ export function TopToolbar() {
           </button>
         )}
 
+        {studioMode === 'part' && (
+          <button
+            type="button"
+            onClick={() => setShowDrawings(true)}
+            disabled={bodies.length === 0}
+            title="Open 2D Engineering Drawings Sheet (SVG / Print)"
+            className="flex h-7 items-center gap-1 rounded border border-[#2a303c] bg-[#1c2029] px-2 text-[11px] font-medium text-sky-300 hover:border-sky-500/50 hover:text-white disabled:opacity-40 cursor-pointer"
+          >
+            <span>Draw</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setShowRenderStudio((v) => !v)}
+          title="Open Render Studio & PNG Capture"
+          className={`flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-medium cursor-pointer ${
+            showRenderStudio
+              ? 'border-amber-400/60 bg-amber-600/20 text-amber-200'
+              : 'border-[#2a303c] bg-[#1c2029] text-amber-300 hover:text-white'
+          }`}
+        >
+          <span>Render</span>
+        </button>
+
         {/* Kernel Status Pill */}
         <div
           className="hidden 2xl:flex items-center gap-1.5 rounded-full border border-[#2a303c] bg-[#0f1115] px-2.5 py-1 text-[10px] text-slate-400 tabular-nums"
@@ -1375,6 +1586,14 @@ export function TopToolbar() {
       <CommandSearchModal
         open={showCommandSearch}
         onClose={() => setShowCommandSearch(false)}
+      />
+      <DrawingStudioModal
+        open={showDrawings}
+        onClose={() => setShowDrawings(false)}
+      />
+      <RenderStudioModal
+        open={showRenderStudio}
+        onClose={() => setShowRenderStudio(false)}
       />
     </>
   );

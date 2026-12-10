@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, type ThreeEvent } from '@react-three/fiber';
-import { Line } from '@react-three/drei';
+import { Line, TransformControls } from '@react-three/drei';
 import { getFaceIndex, syncFaces, syncLines } from 'replicad-threejs-helper';
 import { X } from 'lucide-react';
 import {
@@ -54,13 +54,13 @@ function AssemblyInstanceMesh({
   const faceGeometry = useMemo(() => new THREE.BufferGeometry(), []);
   const edgeGeometry = useMemo(() => new THREE.BufferGeometry(), []);
 
-  const { position, quaternion } = useMemo(() => {
+  const { position, quaternion, scale } = useMemo(() => {
     const m = new THREE.Matrix4().fromArray(transform);
     const pos = new THREE.Vector3();
     const quat = new THREE.Quaternion();
-    const scale = new THREE.Vector3();
-    m.decompose(pos, quat, scale);
-    return { position: pos, quaternion: quat };
+    const scl = new THREE.Vector3();
+    m.decompose(pos, quat, scl);
+    return { position: pos, quaternion: quat, scale: scl };
   }, [transform]);
 
   // 0 = Base, 1 = Hovered, 2 = Selected, 3 = Mate Ref A (emerald)
@@ -262,7 +262,12 @@ function AssemblyInstanceMesh({
   const showEdges = displayMode === 'shaded-edges' || displayMode === 'wireframe';
 
   return (
-    <group name={instance.name} position={position} quaternion={quaternion}>
+    <group
+      name={instance.name}
+      position={position}
+      quaternion={quaternion}
+      scale={scale}
+    >
       {showFaces && (
         <mesh
           geometry={faceGeometry}
@@ -480,8 +485,11 @@ function MateVisualIndicators() {
 
 function MateAnimator() {
   const stepAnimatedMates = useCadStore((s) => s.stepAnimatedMates);
+  const stepMotionStudy = useCadStore((s) => s.stepMotionStudy);
   useFrame((_, delta) => {
-    stepAnimatedMates(Math.min(delta, 0.05));
+    const dt = Math.min(delta, 0.05);
+    stepAnimatedMates(dt);
+    stepMotionStudy(dt);
   });
   return null;
 }
@@ -489,17 +497,23 @@ function MateAnimator() {
 export function AssemblyViewport() {
   const instances = useCadStore((s) => s.assembly.instances);
   const patterns = useCadStore((s) => s.assembly.patterns);
+  const mirrors = useCadStore((s) => s.assembly.mirrors ?? []);
+  const assemblyFeatures = useCadStore((s) => s.assembly.assemblyFeatures ?? []);
   const explode = useCadStore((s) => s.assembly.explode);
   const solvedTransforms = useCadStore((s) => s.solvedAssemblyTransforms);
   const bodies = useCadStore((s) => s.bodies);
   const libraryMeshes = useCadStore((s) => s.libraryMeshes);
   const interferencePairs = useCadStore((s) => s.interferencePairs);
   const mateCreator = useCadStore((s) => s.mateCreator);
+  const assemblySelection = useCadStore((s) => s.assemblySelection);
+  const assemblyTransformMode = useCadStore((s) => s.assemblyTransformMode);
+  const updateInstancePose = useCadStore((s) => s.updateInstancePose);
   const cancelMateCreation = useCadStore((s) => s.cancelMateCreation);
   const setAssemblySelection = useCadStore((s) => s.setAssemblySelection);
   const setHoveredAssemblyFace = useCadStore((s) => s.setHoveredAssemblyFace);
 
   const cubeRef = useRef<HTMLDivElement>(null);
+  const triadPivotRef = useRef<THREE.Group>(null);
 
   const meshesByPartId = useMemo<AssemblyMeshesMap>(
     () => ({
@@ -510,9 +524,16 @@ export function AssemblyViewport() {
   );
 
   const derivedInstances = useMemo(
-    () => expandAssemblyPatterns(instances, patterns, solvedTransforms),
-    [instances, patterns, solvedTransforms],
+    () =>
+      expandAssemblyPatterns(instances, patterns, solvedTransforms, mirrors),
+    [instances, patterns, solvedTransforms, mirrors],
   );
+
+  const selectedTransformInst =
+    assemblyTransformMode !== 'none' &&
+    (assemblySelection?.kind === 'instance' || assemblySelection?.kind === 'face')
+      ? instances.find((i) => i.id === assemblySelection.instanceId && !i.grounded) ?? null
+      : null;
 
   const explodeResult = useMemo(
     () => computeExplodedTransforms(derivedInstances, explode, meshesByPartId),
@@ -531,7 +552,7 @@ export function AssemblyViewport() {
         dpr={[1, 2]}
         gl={{
           antialias: true,
-          preserveDrawingBuffer: false,
+          preserveDrawingBuffer: true,
           localClippingEnabled: true,
         }}
         onPointerMissed={() => {
@@ -609,6 +630,51 @@ export function AssemblyViewport() {
           ))}
 
         <MateVisualIndicators />
+
+        {/* Assembly Move / Rotate Triad */}
+        {selectedTransformInst && (() => {
+          const mat = new THREE.Matrix4().fromArray(
+            solvedTransforms[selectedTransformInst.id] ?? selectedTransformInst.transform,
+          );
+          const pos = new THREE.Vector3();
+          const quat = new THREE.Quaternion();
+          const scl = new THREE.Vector3();
+          mat.decompose(pos, quat, scl);
+          return (
+            <TransformControls
+              mode={assemblyTransformMode === 'rotate' ? 'rotate' : 'translate'}
+              position={pos}
+              quaternion={quat}
+              size={0.75}
+              onObjectChange={(e) => {
+                const obj = (e?.target as { object?: THREE.Object3D } | undefined)?.object;
+                if (!obj) return;
+                const euler = new THREE.Euler().setFromQuaternion(obj.quaternion, 'XYZ');
+                updateInstancePose(
+                  selectedTransformInst.id,
+                  [obj.position.x, obj.position.y, obj.position.z],
+                  [
+                    THREE.MathUtils.radToDeg(euler.x),
+                    THREE.MathUtils.radToDeg(euler.y),
+                    THREE.MathUtils.radToDeg(euler.z),
+                  ],
+                );
+              }}
+            >
+              <group ref={triadPivotRef} />
+            </TransformControls>
+          );
+        })()}
+
+        {/* Assembly Features (Hole / Cut Tool Envelopes) */}
+        {assemblyFeatures
+          .filter((f) => !f.suppressed)
+          .map((f) => (
+            <mesh key={f.id} position={f.position}>
+              <cylinderGeometry args={[f.radius, f.radius, f.depth, 20]} />
+              <meshBasicMaterial color="#f43f5e" wireframe transparent opacity={0.75} />
+            </mesh>
+          ))}
       </Canvas>
 
       <ViewCube cubeRef={cubeRef} />

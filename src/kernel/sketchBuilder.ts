@@ -685,7 +685,11 @@ export function buildOpenOrClosedPathWire(
   }
 
   const openCurveEnt = active.find(
-    (e) => e.kind === 'spline' || e.kind === 'bezier' || e.kind === 'conic',
+    (e) =>
+      e.kind === 'spline' ||
+      e.kind === 'bezier' ||
+      e.kind === 'conic' ||
+      e.kind === 'elliptical-arc',
   );
   if (openCurveEnt) {
     const pts = sampleEntityPoints2D(openCurveEnt, 32);

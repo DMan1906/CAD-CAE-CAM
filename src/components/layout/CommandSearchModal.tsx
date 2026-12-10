@@ -55,7 +55,15 @@ export function CommandSearchModal({
   const addDeletePart = useCadStore((s) => s.addDeletePart);
   const addCompositePart = useCadStore((s) => s.addCompositePart);
   const addSurface = useCadStore((s) => s.addSurface);
+  const addFaceBlend = useCadStore((s) => s.addFaceBlend);
+  const addWrap = useCadStore((s) => s.addWrap);
+  const addDecal = useCadStore((s) => s.addDecal);
+  const addModifyFillet = useCadStore((s) => s.addModifyFillet);
+  const addDeleteFace = useCadStore((s) => s.addDeleteFace);
+  const addReplaceFace = useCadStore((s) => s.addReplaceFace);
   const addCurve3D = useCadStore((s) => s.addCurve3D);
+  const addDerived = useCadStore((s) => s.addDerived);
+  const addTagProfile = useCadStore((s) => s.addTagProfile);
   const addMateConnector = useCadStore((s) => s.addMateConnector);
   const addQueryVariable = useCadStore((s) => s.addQueryVariable);
   const addFrame = useCadStore((s) => s.addFrame);
@@ -90,9 +98,29 @@ export function CommandSearchModal({
       { id: 'surf-offset', label: 'Offset Surface', category: 'Surface', keywords: 'face shell surface', mode: 'part', run: () => addSurface('offset') },
       { id: 'surf-ruled', label: 'Ruled Surface', category: 'Surface', keywords: 'loft ruled sheets', mode: 'part', run: () => addSurface('ruled') },
       { id: 'surf-fill', label: 'Fill Surface', category: 'Surface', keywords: 'patch close sketch boundary', mode: 'part', run: () => addSurface('fill') },
+      { id: 'surf-boundary', label: 'Boundary Surface', category: 'Surface', keywords: 'smooth loft boundary', mode: 'part', run: () => addSurface('boundary') },
+      { id: 'surf-move-bnd', label: 'Move Boundary Surface', category: 'Surface', keywords: 'extend trim surface edge', mode: 'part', run: () => addSurface('move-boundary') },
+      { id: 'surf-mutual-trim', label: 'Mutual Trim Surface', category: 'Surface', keywords: 'intersect cut surfaces', mode: 'part', run: () => addSurface('mutual-trim') },
+      { id: 'surf-constrained', label: 'Constrained Surface', category: 'Surface', keywords: 'patch guide point surface', mode: 'part', run: () => addSurface('constrained') },
+      { id: 'face-blend', label: 'Face Blend', category: 'Modify', keywords: 'fillet blend two faces', mode: 'part', run: addFaceBlend },
+      { id: 'wrap', label: 'Wrap Sketch on Cylinder', category: 'Create', keywords: 'emboss wrap cylinder', mode: 'part', run: addWrap },
+      { id: 'decal', label: 'Decal Label on Face', category: 'Modify', keywords: 'sticker image label texture', mode: 'part', run: addDecal },
+      { id: 'modify-fillet', label: 'Modify Fillet', category: 'Modify', keywords: 'edit resize remove fillet', mode: 'part', run: addModifyFillet },
+      { id: 'delete-face', label: 'Delete Face', category: 'Modify', keywords: 'defeature heal remove face', mode: 'part', run: addDeleteFace },
+      { id: 'replace-face', label: 'Replace Face', category: 'Modify', keywords: 'trim extend face to plane', mode: 'part', run: addReplaceFace },
       { id: 'c3d-spline', label: '3D Fit Spline', category: '3D Curve', keywords: 'bspline 3d path tube', mode: 'part', run: () => addCurve3D('fit-spline') },
       { id: 'c3d-bridge', label: 'Bridging Curve 3D', category: '3D Curve', keywords: 'bezier blend 3d', mode: 'part', run: () => addCurve3D('bridging') },
       { id: 'c3d-route', label: 'Routing Curve 3D', category: '3D Curve', keywords: 'cable pipe polyline 3d', mode: 'part', run: () => addCurve3D('routing') },
+      { id: 'c3d-proj', label: 'Projected Curve 3D', category: '3D Curve', keywords: 'cylinder wrap project curve', mode: 'part', run: () => addCurve3D('projected') },
+      { id: 'c3d-comp', label: 'Composite Curve 3D', category: '3D Curve', keywords: 'join edges wire', mode: 'part', run: () => addCurve3D('composite') },
+      { id: 'c3d-int', label: 'Intersection Curve 3D', category: '3D Curve', keywords: 'slice contour intersect', mode: 'part', run: () => addCurve3D('intersection') },
+      { id: 'c3d-trim', label: 'Trim Curve 3D', category: '3D Curve', keywords: 'shorten split curve', mode: 'part', run: () => addCurve3D('trim') },
+      { id: 'c3d-off', label: 'Offset Curve 3D', category: '3D Curve', keywords: 'parallel curve 3d', mode: 'part', run: () => addCurve3D('offset') },
+      { id: 'c3d-isoc', label: 'Isocline Curve 3D', category: '3D Curve', keywords: 'slope draft curve', mode: 'part', run: () => addCurve3D('isocline') },
+      { id: 'c3d-isop', label: 'Isoparametric Curve 3D', category: '3D Curve', keywords: 'uv surface curve', mode: 'part', run: () => addCurve3D('isoparametric') },
+      { id: 'c3d-edit', label: 'Edit Curve 3D', category: '3D Curve', keywords: 'tweak spline control', mode: 'part', run: () => addCurve3D('edit-curve') },
+      { id: 'derived', label: 'Derived Part', category: 'Reference', keywords: 'insert link library part', mode: 'part', run: addDerived },
+      { id: 'tag-prof', label: 'Tag Structural Profile', category: 'Frames', keywords: 'beam tube metadata', mode: 'part', run: addTagProfile },
       { id: 'frame', label: 'Structural Frame / Weldment', category: 'Frames', keywords: 'tube pipe beam channel angle gusset cap', mode: 'part', run: addFrame },
       { id: 'sheet-metal', label: 'Sheet Metal Model (+ Flange/Hem/Tab)', category: 'Sheet Metal', keywords: 'bend k-factor corner break flat pattern', mode: 'part', run: addSheetMetal },
       { id: 'spur-gear', label: 'Spur Gear (Involute Teeth)', category: 'Custom', keywords: 'tooth teeth module pitch bore gear', mode: 'part', run: addSpurGear },

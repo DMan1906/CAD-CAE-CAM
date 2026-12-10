@@ -320,6 +320,99 @@ export function computeCircleFromThreePoints(
   return { cx, cy, radius };
 }
 
+export function computeMidpointLineEndpoints(
+  center: [number, number],
+  endPt: [number, number],
+): { x1: number; y1: number; x2: number; y2: number } {
+  return {
+    x1: Number((2 * center[0] - endPt[0]).toFixed(3)),
+    y1: Number((2 * center[1] - endPt[1]).toFixed(3)),
+    x2: Number(endPt[0].toFixed(3)),
+    y2: Number(endPt[1].toFixed(3)),
+  };
+}
+
+export function computeCornerRectangle(
+  p1: [number, number],
+  p2: [number, number],
+): { cx: number; cy: number; width: number; height: number } {
+  return {
+    cx: Number(((p1[0] + p2[0]) / 2).toFixed(3)),
+    cy: Number(((p1[1] + p2[1]) / 2).toFixed(3)),
+    width: Number(Math.abs(p2[0] - p1[0]).toFixed(3)),
+    height: Number(Math.abs(p2[1] - p1[1]).toFixed(3)),
+  };
+}
+
+export function computeCenterPointArc(
+  center: [number, number],
+  startPt: [number, number],
+  endPt: [number, number],
+): { x1: number; y1: number; mx: number; my: number; x2: number; y2: number } {
+  const r = Math.hypot(startPt[0] - center[0], startPt[1] - center[1]);
+  const aStart = Math.atan2(startPt[1] - center[1], startPt[0] - center[0]);
+  const aEnd = Math.atan2(endPt[1] - center[1], endPt[0] - center[0]);
+  let sweep = aEnd - aStart;
+  while (sweep <= 0) sweep += Math.PI * 2;
+  const aMid = aStart + sweep / 2;
+  return {
+    x1: Number(startPt[0].toFixed(3)),
+    y1: Number(startPt[1].toFixed(3)),
+    x2: Number((center[0] + Math.cos(aEnd) * r).toFixed(3)),
+    y2: Number((center[1] + Math.sin(aEnd) * r).toFixed(3)),
+    mx: Number((center[0] + Math.cos(aMid) * r).toFixed(3)),
+    my: Number((center[1] + Math.sin(aMid) * r).toFixed(3)),
+  };
+}
+
+export function computeTangentArcFromPoint(
+  startPt: [number, number],
+  tangentDir: [number, number],
+  endPt: [number, number],
+): { x1: number; y1: number; mx: number; my: number; x2: number; y2: number } {
+  const tLen = Math.hypot(tangentDir[0], tangentDir[1]) || 1;
+  const tx = tangentDir[0] / tLen;
+  const ty = tangentDir[1] / tLen;
+  const nx = -ty;
+  const ny = tx;
+  const dx = endPt[0] - startPt[0];
+  const dy = endPt[1] - startPt[1];
+  const denom = 2 * (dx * nx + dy * ny);
+  if (Math.abs(denom) < 1e-6) {
+    return {
+      x1: startPt[0],
+      y1: startPt[1],
+      mx: (startPt[0] + endPt[0]) / 2,
+      my: (startPt[1] + endPt[1]) / 2,
+      x2: endPt[0],
+      y2: endPt[1],
+    };
+  }
+  const signedR = (dx * dx + dy * dy) / denom;
+  const cx = startPt[0] + nx * signedR;
+  const cy = startPt[1] + ny * signedR;
+  const r = Math.abs(signedR);
+  const aStart = Math.atan2(startPt[1] - cy, startPt[0] - cx);
+  const aEnd = Math.atan2(endPt[1] - cy, endPt[0] - cx);
+  const aMid = (() => {
+    let diff = aEnd - aStart;
+    if (signedR > 0) {
+      while (diff <= 0) diff += Math.PI * 2;
+    } else {
+      while (diff >= 0) diff -= Math.PI * 2;
+    }
+    return aStart + diff / 2;
+  })();
+  return {
+    x1: Number(startPt[0].toFixed(3)),
+    y1: Number(startPt[1].toFixed(3)),
+    x2: Number(endPt[0].toFixed(3)),
+    y2: Number(endPt[1].toFixed(3)),
+    mx: Number((cx + Math.cos(aMid) * r).toFixed(3)),
+    my: Number((cy + Math.sin(aMid) * r).toFixed(3)),
+  };
+}
+
 /**
  * Inserts a new midpoint control point on a Spline or Bezier entity.
  */
@@ -562,6 +655,26 @@ export function sampleEntityPoints2D(
       const theta = (i / segments) * Math.PI * 2;
       const lx = Math.cos(theta) * entity.rx;
       const ly = Math.sin(theta) * entity.ry;
+      pts.push([
+        entity.cx + lx * cr - ly * sr,
+        entity.cy + lx * sr + ly * cr,
+      ]);
+    }
+    return pts;
+  }
+
+  if (entity.kind === 'elliptical-arc') {
+    const rotRad = ((entity.rotationDeg ?? 0) * Math.PI) / 180;
+    const cr = Math.cos(rotRad);
+    const sr = Math.sin(rotRad);
+    const sRad = (entity.startAngleDeg * Math.PI) / 180;
+    let eRad = (entity.endAngleDeg * Math.PI) / 180;
+    while (eRad <= sRad) eRad += Math.PI * 2;
+    const pts: Array<[number, number]> = [];
+    for (let i = 0; i <= segments; i++) {
+      const th = sRad + ((eRad - sRad) * i) / segments;
+      const lx = Math.cos(th) * entity.rx;
+      const ly = Math.sin(th) * entity.ry;
       pts.push([
         entity.cx + lx * cr - ly * sr,
         entity.cy + lx * sr + ly * cr,
@@ -879,7 +992,11 @@ export function createMirrorSketchEntity(
     return { ...entity, id: newId, x, y };
   }
   const [cx, cy] = mirrorPt(entity.cx, entity.cy);
-  if (entity.kind === 'polygon' || entity.kind === 'ellipse') {
+  if (
+    entity.kind === 'polygon' ||
+    entity.kind === 'ellipse' ||
+    entity.kind === 'elliptical-arc'
+  ) {
     return {
       ...entity,
       id: newId,
@@ -953,7 +1070,11 @@ function translateOrRotateSketchEntity(
     };
   }
   const [cx, cy] = xformPt(entity.cx, entity.cy);
-  if (entity.kind === 'polygon' || entity.kind === 'ellipse') {
+  if (
+    entity.kind === 'polygon' ||
+    entity.kind === 'ellipse' ||
+    entity.kind === 'elliptical-arc'
+  ) {
     return {
       ...entity,
       id: newId,

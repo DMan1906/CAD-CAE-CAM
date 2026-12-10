@@ -4,7 +4,11 @@ import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import {
   computeArcFromThreePoints,
+  computeCenterPointArc,
   computeCircleFromThreePoints,
+  computeCornerRectangle,
+  computeMidpointLineEndpoints,
+  computeTangentArcFromPoint,
   getOriginPlaneFrame,
   resolveSketchEntitiesWithDimensions,
   sampleEntityPoints2D,
@@ -20,8 +24,10 @@ import type {
   SketchDimension,
   SketchDimensionKind,
   SketchEllipseEntity,
+  SketchEllipticalArcEntity,
   SketchEntity,
   SketchFeature,
+  SketchImageOverlay,
   SketchLineEntity,
   SketchPlaneFrame,
   SketchPolygonEntity,
@@ -597,6 +603,32 @@ function LeaderPolyline({
   return <primitive object={lineObject} />;
 }
 
+function SketchImageOverlayPlane({ overlay }: { overlay: SketchImageOverlay }) {
+  const [texture, setTexture] = useState<THREE.Texture | null>(null);
+  useEffect(() => {
+    const loader = new THREE.TextureLoader();
+    let active = true;
+    loader.load(overlay.dataUrl, (tex) => {
+      if (active) setTexture(tex);
+    });
+    return () => {
+      active = false;
+    };
+  }, [overlay.dataUrl]);
+  if (!texture) return null;
+  return (
+    <mesh position={[overlay.cx, overlay.cy, -0.02]}>
+      <planeGeometry args={[overlay.width, overlay.height]} />
+      <meshBasicMaterial
+        map={texture}
+        transparent
+        opacity={overlay.opacity ?? 0.65}
+        side={THREE.DoubleSide}
+      />
+    </mesh>
+  );
+}
+
 function PassiveSketchPreview({
   sketch,
   frame,
@@ -650,6 +682,8 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
   const selectedSketchEntityIds = useCadStore((s) => s.selectedSketchEntityIds);
   const sketchGridSnap = useCadStore((s) => s.sketchGridSnap);
   const sketchSnapSize = useCadStore((s) => s.sketchSnapSize);
+  const showSketchConstraints = useCadStore((s) => s.showSketchConstraints);
+  const showSketchExpressions = useCadStore((s) => s.showSketchExpressions);
   const resolvedSketchFrames = useCadStore((s) => s.resolvedSketchFrames);
   const constructionPlanes = useCadStore((s) => s.constructionPlanes);
   const selection = useCadStore((s) => s.selection);
@@ -819,25 +853,21 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
     const p0 = draftPoints[0];
 
     if (sketchTool === 'rectangle' || sketchTool === 'corner-rectangle') {
-      const w = Math.abs(cursor.u - p0[0]);
-      const h = Math.abs(cursor.v - p0[1]);
-      if (w < 0.05 || h < 0.05) {
+      const rbox = computeCornerRectangle(p0, [cursor.u, cursor.v]);
+      if (rbox.width < 0.05 || rbox.height < 0.05) {
         return {
           entity: null,
-          dimensionText: `${w.toFixed(1)} × ${h.toFixed(1)} mm`,
+          dimensionText: `${rbox.width.toFixed(1)} × ${rbox.height.toFixed(1)} mm`,
         };
       }
       const preview: SketchRectEntity = {
         id: 'preview',
         kind: 'rectangle',
-        cx: (p0[0] + cursor.u) / 2,
-        cy: (p0[1] + cursor.v) / 2,
-        width: w,
-        height: h,
+        ...rbox,
       };
       return {
         entity: preview,
-        dimensionText: `${w.toFixed(1)} × ${h.toFixed(1)} mm`,
+        dimensionText: `${rbox.width.toFixed(1)} × ${rbox.height.toFixed(1)} mm`,
       };
     }
 
@@ -934,23 +964,41 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
 
     if (sketchTool === 'line' || sketchTool === 'midpoint-line') {
       const last = draftPoints[draftPoints.length - 1];
-      const x1 = sketchTool === 'midpoint-line' ? 2 * p0[0] - cursor.u : last[0];
-      const y1 = sketchTool === 'midpoint-line' ? 2 * p0[1] - cursor.v : last[1];
-      const len = Math.hypot(cursor.u - x1, cursor.v - y1);
+      const segPts =
+        sketchTool === 'midpoint-line'
+          ? computeMidpointLineEndpoints(p0, [cursor.u, cursor.v])
+          : { x1: last[0], y1: last[1], x2: cursor.u, y2: cursor.v };
+      const len = Math.hypot(segPts.x2 - segPts.x1, segPts.y2 - segPts.y1);
       if (len < 0.05) {
         return { entity: null, dimensionText: 'L 0.0 mm' };
       }
       const preview: SketchLineEntity = {
         id: 'preview',
         kind: 'line',
-        x1,
-        y1,
-        x2: cursor.u,
-        y2: cursor.v,
+        ...segPts,
       };
       return {
         entity: preview,
         dimensionText: `L ${len.toFixed(1)} mm`,
+      };
+    }
+
+    if (sketchTool === 'elliptical-arc') {
+      const rx = Math.max(0.5, Math.abs(cursor.u - p0[0]));
+      const ry = Math.max(0.5, Math.abs(cursor.v - p0[1]));
+      const preview: SketchEllipticalArcEntity = {
+        id: 'preview',
+        kind: 'elliptical-arc',
+        cx: p0[0],
+        cy: p0[1],
+        rx,
+        ry,
+        startAngleDeg: 0,
+        endAngleDeg: 180,
+      };
+      return {
+        entity: preview,
+        dimensionText: `Elliptical Arc RX ${rx.toFixed(1)} × RY ${ry.toFixed(1)} mm`,
       };
     }
 
@@ -1357,17 +1405,12 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
       if (draftPoints.length === 0) {
         setDraftPoints([[u, v]]);
       } else {
-        const [x0, y0] = draftPoints[0];
-        const width = Math.abs(u - x0);
-        const height = Math.abs(v - y0);
-        if (width >= 0.2 && height >= 0.2) {
+        const rbox = computeCornerRectangle(draftPoints[0], [u, v]);
+        if (rbox.width >= 0.2 && rbox.height >= 0.2) {
           addSketchEntity(activeSketch.id, {
             id: createId('ent'),
             kind: 'rectangle',
-            cx: (x0 + u) / 2,
-            cy: (y0 + v) / 2,
-            width: Number(width.toFixed(2)),
-            height: Number(height.toFixed(2)),
+            ...rbox,
           });
         }
         setDraftPoints([]);
@@ -1451,17 +1494,12 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
       if (draftPoints.length === 0) {
         setDraftPoints([[u, v]]);
       } else {
-        const [mx, my] = draftPoints[0];
-        const x1 = 2 * mx - u;
-        const y1 = 2 * my - v;
-        if (Math.hypot(u - x1, v - y1) >= 0.2) {
+        const ep = computeMidpointLineEndpoints(draftPoints[0], [u, v]);
+        if (Math.hypot(ep.x2 - ep.x1, ep.y2 - ep.y1) >= 0.2) {
           addSketchEntity(activeSketch.id, {
             id: createId('ent'),
             kind: 'line',
-            x1: Number(x1.toFixed(2)),
-            y1: Number(y1.toFixed(2)),
-            x2: Number(u.toFixed(2)),
-            y2: Number(v.toFixed(2)),
+            ...ep,
           });
         }
         setDraftPoints([]);
@@ -1499,31 +1537,57 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
       return;
     }
 
+    if (sketchTool === 'elliptical-arc') {
+      if (draftPoints.length === 0) {
+        setDraftPoints([[u, v]]);
+      } else {
+        const [cx, cy] = draftPoints[0];
+        const rx = Math.max(0.5, Math.abs(u - cx));
+        const ry = Math.max(0.5, Math.abs(v - cy));
+        addSketchEntity(activeSketch.id, {
+          id: createId('ent'),
+          kind: 'elliptical-arc',
+          cx: Number(cx.toFixed(2)),
+          cy: Number(cy.toFixed(2)),
+          rx: Number(rx.toFixed(2)),
+          ry: Number(ry.toFixed(2)),
+          startAngleDeg: 0,
+          endAngleDeg: 180,
+        });
+        setDraftPoints([]);
+      }
+      return;
+    }
+
     if (sketchTool === 'arc' || sketchTool === 'center-arc' || sketchTool === 'tangent-arc') {
       if (draftPoints.length === 0) {
         setDraftPoints([[u, v]]);
       } else if (draftPoints.length === 1) {
-        if (Math.hypot(u - draftPoints[0][0], v - draftPoints[0][1]) >= 0.2) {
+        if (sketchTool === 'tangent-arc') {
+          const lastLine = [...activeResolvedEntities]
+            .reverse()
+            .find((ent): ent is SketchLineEntity => ent.kind === 'line');
+          const tDir: [number, number] = lastLine
+            ? [lastLine.x2 - lastLine.x1, lastLine.y2 - lastLine.y1]
+            : [1, 0];
+          const ta = computeTangentArcFromPoint(draftPoints[0], tDir, [u, v]);
+          addSketchEntity(activeSketch.id, {
+            id: createId('ent'),
+            kind: 'arc',
+            ...ta,
+          });
+          setDraftPoints([]);
+        } else if (Math.hypot(u - draftPoints[0][0], v - draftPoints[0][1]) >= 0.2) {
           setDraftPoints([...draftPoints, [u, v]]);
         }
       } else if (draftPoints.length === 2) {
         const [p0, p1] = draftPoints;
         if (sketchTool === 'center-arc') {
-          const r = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
-          const aStart = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
-          const aEnd = Math.atan2(v - p0[1], u - p0[0]);
-          let sweep = aEnd - aStart;
-          while (sweep <= 0) sweep += Math.PI * 2;
-          const aMid = aStart + sweep / 2;
+          const ca = computeCenterPointArc(p0, p1, [u, v]);
           addSketchEntity(activeSketch.id, {
             id: createId('ent'),
             kind: 'arc',
-            x1: Number(p1[0].toFixed(2)),
-            y1: Number(p1[1].toFixed(2)),
-            x2: Number((p0[0] + Math.cos(aEnd) * r).toFixed(2)),
-            y2: Number((p0[1] + Math.sin(aEnd) * r).toFixed(2)),
-            mx: Number((p0[0] + Math.cos(aMid) * r).toFixed(2)),
-            my: Number((p0[1] + Math.sin(aMid) * r).toFixed(2)),
+            ...ca,
           });
         } else {
           addSketchEntity(activeSketch.id, {
@@ -1782,6 +1846,43 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
             );
           })}
 
+          {/* Calibrated Reference Images */}
+          {(activeSketch.referenceImages ?? []).map((img) => (
+            <SketchImageOverlayPlane key={img.id} overlay={img} />
+          ))}
+
+          {/* Saved Sketch Constraint Glyph Badges (Show Constraints toggle) */}
+          {showSketchConstraints &&
+            (activeSketch.appliedConstraints ?? []).map((cst) => {
+              const target = activeResolvedEntities.find(
+                (e) => e.id === cst.entityIds[0],
+              );
+              if (!target) return null;
+              const bx =
+                target.kind === 'line'
+                  ? (target.x1 + target.x2) / 2
+                  : 'cx' in target
+                    ? target.cx
+                    : 'x' in target
+                      ? target.x
+                      : 0;
+              const by =
+                target.kind === 'line'
+                  ? (target.y1 + target.y2) / 2
+                  : 'cy' in target
+                    ? target.cy
+                    : 'y' in target
+                      ? target.y
+                      : 0;
+              return (
+                <Html key={cst.id} position={[bx, by + 2.2, 0.24]} center zIndexRange={[18, 0]}>
+                  <span className="rounded bg-teal-600/90 px-1 py-0.5 text-[9px] font-bold text-white shadow">
+                    {cst.label}
+                  </span>
+                </Html>
+              );
+            })}
+
           {/* Saved Smart Dimension Callouts & Leader Lines */}
           {(activeSketch.dimensions ?? []).map((dim) => {
             const vis = getDimensionVisualGeometry(dim, activeResolvedEntities);
@@ -1821,7 +1922,7 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
                         className="cursor-pointer hover:text-white tabular-nums"
                       >
                         {vis.prefix}
-                        {isFormula ? (
+                        {isFormula && showSketchExpressions ? (
                           <span className="font-mono text-amber-300">
                             {dim.expression} = {displayVal.toFixed(1)}
                           </span>

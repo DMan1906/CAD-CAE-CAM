@@ -318,6 +318,33 @@ export class NewtonRaphsonConstraintSolver implements IConstraintSolver {
             }
             break;
           }
+          case 'pierce': {
+            const p = resolvePoints(c.entityIds[0])[0];
+            const target = resolvePoints(c.entityIds[1])[0];
+            if (p && target) {
+              residuals.push(p.x - target.x, p.y - target.y);
+            }
+            break;
+          }
+          case 'curvature': {
+            const circ = circleMap.get(c.entityIds[0]);
+            const targetK = Math.max(1e-4, c.value ?? 0.1);
+            if (circ) {
+              const k = 1 / Math.max(0.05, circ.radius);
+              residuals.push((k - targetK) * 10);
+            }
+            break;
+          }
+          case 'equal_curvature': {
+            const c1 = circleMap.get(c.entityIds[0]);
+            const c2 = circleMap.get(c.entityIds[1]);
+            if (c1 && c2) {
+              const k1 = 1 / Math.max(0.05, c1.radius);
+              const k2 = 1 / Math.max(0.05, c2.radius);
+              residuals.push((k1 - k2) * 10);
+            }
+            break;
+          }
           default:
             break;
         }

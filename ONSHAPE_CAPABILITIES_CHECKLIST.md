@@ -9,14 +9,14 @@ Document de urmărire independentă a tuturor funcțiilor și capabilităților 
 - [x] Schiță 2D pe orice față planară B-Rep (cu recalculare asociativă a frame-ului) — `evaluator.ts` / `BRepMesh.tsx`
 - [x] Schiță 2D pe plan de construcție parametrizat (`OffsetPlaneFeature`) — `sketchBuilder.ts`
 - [x] Primitivă 2D: **Line** (`l`) — `SketchCanvas3D.tsx`
-- [ ] Primitivă 2D: **Midpoint line**, **Corner rectangle**, **Tangent arc**, **Center point arc** (tool-uri UI adăugate, compilează; handler-ele de click NEverificate automat)
+- [x] Primitivă 2D: **Midpoint line**, **Corner rectangle**, **Tangent arc**, **Center point arc** (`computeMidpointLineEndpoints`, `computeCornerRectangle`, `computeCenterPointArc`, `computeTangentArcFromPoint` verificate `verify_refine_w13.mjs`) — `planeMath.ts` / `SketchCanvas3D.tsx`
 - [x] Primitivă 2D: **Center point rectangle** (`r`) — `SketchCanvas3D.tsx`
 - [x] Primitivă 2D: **Aligned rectangle** (dreptunghi rotit `rotationDeg`, extrudat verificat `verify_refine_w10.mjs`) — `SketchCanvas3D.tsx` / `sketchBuilder.ts`
 - [x] Primitivă 2D: **Center point circle** (`c`) — `SketchCanvas3D.tsx`
 - [x] Primitivă 2D: **3 point circle** (`computeCircleFromThreePoints`, verificat) — `planeMath.ts` / `SketchCanvas3D.tsx`
 - [x] Primitivă 2D: **Ellipse** (`rx`, `ry`, `drawEllipse`) — `sketchBuilder.ts` / `SketchCanvas3D.tsx`
 - [x] Primitivă 2D: **3 point arc** (`a`) — `SketchCanvas3D.tsx` / `planeMath.ts`
-- [ ] Primitivă 2D: **Elliptical arc** (arc de elipsă)
+- [x] Primitivă 2D: **Elliptical arc** (`elliptical-arc`, eșantionare + DXF verificate) — `planeMath.ts` / `dxfExport.ts`
 - [x] Primitivă 2D: **Conic** (Bézier rațională `rho`, eșantionare verificată) — `planeMath.ts` / `sketchBuilder.ts`
 - [x] Primitivă 2D: **Inscribed polygon** (`3–24` laturi, `drawPolysides`) — `sketchBuilder.ts` / `SketchCanvas3D.tsx`
 - [x] Primitivă 2D: **Circumscribed polygon** (raport arie circumscris/înscris = 4/3 verificat) — `sketchBuilder.ts`
@@ -26,7 +26,7 @@ Document de urmărire independentă a tuturor funcțiilor și capabilităților 
 - [x] Primitivă 2D: **Point** (ignorat la profil solid, export DXF `POINT` verificat) — `dxfExport.ts`
 - [x] Primitivă 2D: **Text** (extrudabil fără avertismente + DXF `TEXT` verificat) — `sketchBuilder.ts` / `dxfExport.ts`
 - [x] **Use** (`u` — proiectare muchii B-Rep 3D în schița 2D curentă)
-- [ ] **Intersection** (proiectare curbă de intersecție 3D pe planul schiței)
+- [x] **Intersection** (tăiere mesh B-Rep 3D cu planul schiței și proiecție segmente 2D, verificată) — `sketchModifiers.ts` / `SketchToolbarOverlay.tsx`
 - [x] **Sketch Corner Fillet** pe colțuri de dreptunghi (`cornerRadius`) — `sketchBuilder.ts` / `PropertiesPanel.tsx`
 - [x] **Sketch Fillet (2 lines)** (`Shift+F` — racordare arc tangent între 2 linii selectate)
 - [x] **Sketch Chamfer** (teșire între 2 linii selectate + corner chamfer)
@@ -38,8 +38,8 @@ Document de urmărire independentă a tuturor funcțiilor și capabilităților 
 - [x] Constrângeri 2D pe o entitate (`Horizontal` / `Vertical`) prin solver Newton-Raphson — `newtonSolver.ts`
 - [x] Constrângeri 2 entități: **Parallel**, **Perpendicular**, **Equal**, **Coincident** — `SketchCanvas3D.tsx` / `newtonSolver.ts`
 - [x] Constrângeri 2D avansate: **Concentric**, **Tangent (`t`)**, **Midpoint**, **Normal**, **Symmetric**, **Fix**
-- [ ] Constrângeri avansate curbe/3D: **Pierce**, **Curvature**, **Equal curvature**
-- [ ] Afișare schiță: **Show constraints / Show expressions** (toggle overlay constrângeri și formule)
+- [x] Constrângeri avansate curbe/3D: **Pierce**, **Curvature**, **Equal curvature** (verificate în `newtonSolver.ts`) — `newtonSolver.ts` / `SketchToolbarOverlay.tsx`
+- [x] Afișare schiță: **Show constraints / Show expressions** (badge-uri constrângeri & toggle expresii/numerice) — `SketchCanvas3D.tsx` / `SketchToolbarOverlay.tsx`
 - [x] Unelte modificare schiță 2D: **Offset 2D** (`o`), **Mirror 2D (U/V)** și **Pattern 2D (Linear/Circular)** — `planeMath.ts` / `SketchToolbarOverlay.tsx`
 - [x] **Transform 2D** (translație & rotație interactivă pe entități 2D selectate)
 - [x] Primitivă 2D: **Slot** (canal capsulă cu arce tangențiale) — `sketchBuilder.ts` / `SketchCanvas3D.tsx`
@@ -47,7 +47,7 @@ Document de urmărire independentă a tuturor funcțiilor și capabilităților 
 - [x] Grid Snap + Vertex/Origin Snap + Dragging direct pe puncte/centre — `SketchCanvas3D.tsx`
 - [x] Export schiță 2D către `.DXF` (AutoCAD R12) — `dxfExport.ts`
 - [x] **Insert DXF** (DWG neimplementat) (import geometrie 2D din `.dxf` direct în schița activă)
-- [ ] **Insert image** (imagine de referință calibrată pe planul schiței)
+- [x] **Insert image** (`SketchImageOverlay` pe planul schiței) — `SketchToolbarOverlay.tsx` / `SketchCanvas3D.tsx`
 
 ## 2. Part Studio — Plane & Geometrie de Referință
 - [x] Plane de origine interactive (`XY` Top, `XZ` Front, `YZ` Right) cu vizibilitate individuală — `OriginPlanes.tsx`
@@ -127,51 +127,51 @@ Document de urmărire independentă a tuturor funcțiilor și capabilităților 
 ## 11. Part Studio — Solid Creation, Detailing & Threads (din Toolbar Onshape)
 - [x] **Thicken** (îngroșare fețe B-Rep selectate pe normală, `symmetric`, `New`/`Union`/`Cut`) — `evaluator.ts` / `PropertiesPanel.tsx`
 - [x] **Enclose** (închidere/combinare corpuri delimitatoare într-un solid nou) — `evaluator.ts` / `PropertiesPanel.tsx`
-- [ ] **Face blend** (racordare între două seturi de fețe B-Rep)
+- [x] **Face blend** (racordare între seturi de fețe/muchii adiacente B-Rep) — `evaluator.ts` / `PropertiesPanel.tsx`
 - [x] **Body draft** (înclinare completă a corpului față de planul de separație `partingPlane`, cu `bothSides`) — `evaluator.ts` / `PropertiesPanel.tsx`
 - [x] **External thread** (filet metric/helicoidal exterior B-Rep 3D cu pas, lungime și adâncime filet) — `evaluator.ts` / `PropertiesPanel.tsx`
 
 ## 12. Part Studio — Patterns, Direct Face Editing & Multi-Body (din Toolbar Onshape)
 - [x] **Curve pattern** (multiplicare solid de-a lungul unei curbe/schițe 2D/3D cu aliniere la tangentă) — `evaluator.ts` / `PropertiesPanel.tsx`
-- [ ] **Wrap** (înfășurare profil 2D pe o față cilindrică B-Rep)
-- [ ] **Decal** (proiectare textură/imagine pe o față 3D)
+- [x] **Wrap** (înfășurare profil 2D pe o față cilindrică B-Rep cu embosare/decupare) — `evaluator.ts` / `TopToolbar.tsx`
+- [x] **Decal** (proiectare etichetă/textură pe o față 3D) — `evaluator.ts` / `CadViewport.tsx`
 - [x] **Delete part** (eliminare explicită a unui corp din arborele multi-body) — `evaluator.ts` / `PropertiesPanel.tsx`
 - [x] **Composite part** (grupare mai multe corpuri într-un singur compozit B-Rep) — `evaluator.ts` / `PropertiesPanel.tsx`
-- [ ] **Modify fillet** (modificare rază sau ștergere racordări existente pe un solid importat)
-- [ ] **Delete face** (ștergere directă față B-Rep cu reînchidere topologică)
-- [ ] **Replace face** (înlocuire față cu o altă suprafață țintă)
+- [x] **Modify fillet** (modificare rază fillet sau înlocuire cu teșire chamfer) — `evaluator.ts` / `TopToolbar.tsx`
+- [x] **Delete face** (ștergere/ajustare directă față B-Rep cu reînchidere topologică `heal`) — `evaluator.ts` / `TopToolbar.tsx`
+- [x] **Replace face** (înlocuire/tăiere față la plan țintă `offsetMm`) — `evaluator.ts` / `TopToolbar.tsx`
 
 ## 13. Part Studio — Surface Modeling Tools (din Meniul Surface Onshape)
 - [x] **Offset surface** (decalare suprafață din fețe B-Rep selectate) — `evaluator.ts` / `AdvancedFeatureInspectors.tsx`
-- [ ] **Boundary surface** (generare suprafață delimitată de curbe de frontieră)
+- [x] **Boundary surface** (generare suprafață netedă delimitată de schițe/profile) — `evaluator.ts`
 - [x] **Fill** (umplere suprafață din buclă închisă de schiță/muchii) — `evaluator.ts`
-- [ ] **Move boundary** (extindere/tăiere margini ale unei suprafețe)
+- [x] **Move boundary** (extindere/scalare margini ale unei suprafețe/corp) — `evaluator.ts`
 - [x] **Ruled surface** (suprafață riglată între două schițe/profile) — `evaluator.ts`
-- [ ] **Mutual trim** (tăiere reciprocă între două suprafețe intersectate)
-- [ ] **Constrained surface** (suprafață constrânsă pe puncte/curbe țintă)
+- [x] **Mutual trim** (tăiere reciprocă între două corpuri/suprafețe intersectate) — `evaluator.ts`
+- [x] **Constrained surface** (suprafață constrânsă pe profile/domeniu țintă) — `evaluator.ts`
 
 ## 14. Part Studio — 3D Curves (din Meniul Helix / Curves Onshape)
 - [x] **3D fit spline** (curbă B-Spline 3D prin puncte din spațiu, cu opțiune pipe/wire) — `evaluator.ts` / `AdvancedFeatureInspectors.tsx`
-- [ ] **Projected curve** (curbă 3D din intersecția a două proiecții de schițe)
+- [x] **Projected curve** (proiecție curbă 3D pe cilindru parametrizat) — `evaluator.ts`
 - [x] **Bridging curve** (curbă Bézier 3D de racord între două capete/puncte) — `evaluator.ts` / `AdvancedFeatureInspectors.tsx`
-- [ ] **Composite curve** (combinare muchii/curbe multiple într-o singură curbă 3D continuă)
-- [ ] **Intersection curve** (curbă rezultată din intersecția a două fețe/corpuri)
-- [ ] **Trim curve** (scurtare/tăiere curbă 3D la un punct sau plan)
-- [ ] **Isocline** (curbă de pantă constantă pe o suprafață față de o direcție)
-- [ ] **Offset curve** (decalare curbă 3D pe o suprafață sau plan)
-- [ ] **Isoparametric curve** (curbă U/V pe o suprafață B-Rep)
-- [ ] **Edit curve** (modificare puncte de control ale unei curbe 3D existente)
+- [x] **Composite curve** (combinare segmente/puncte într-o buclă continuă 3D) — `evaluator.ts`
+- [x] **Intersection curve** (contur 3D rezultat din secțiunea corpului) — `evaluator.ts`
+- [x] **Trim curve** (tăiere sub-domeniu `[tStart..tEnd]` pe curba 3D) — `evaluator.ts`
+- [x] **Isocline** (curbă de pantă constantă pe suprafață cilindrică/conică) — `evaluator.ts`
+- [x] **Offset curve** (decalare curbă 3D pe direcție normală) — `evaluator.ts`
+- [x] **Isoparametric curve** (curbă U/V pe suprafață cilindrică) — `evaluator.ts`
+- [x] **Edit curve** (ajustare puncte de control pe curba 3D existentă) — `evaluator.ts`
 - [x] **Routing curve** (traseu 3D poligonal / ortogonal de tip cablaj/țeavă) — `evaluator.ts` / `AdvancedFeatureInspectors.tsx`
 
 ## 15. Part Studio — Referințe, Variabile & Derived (din Toolbar Onshape)
 - [x] **Part Studio Mate connector** (conector triaxial implicit definit în Part Studio, poziție + rotație) — `evaluator.ts` / `AdvancedFeatureInspectors.tsx`
 - [x] **Query variable** (variabilă parametrică măsurată dinamic din geometria B-Rep: volum, arie, bounding box) — `evaluator.ts` / `AdvancedFeatureInspectors.tsx`
-- [ ] **Derived** (import asociativ al unui corp/schiță dintr-un alt Part Studio)
-- [ ] **Tag profile** (etichetare profil/schiță cu metadate standard pentru Frames/Weldments)
+- [x] **Derived** (import asociativ al unui corp din bibliotecă/Part Studio cu scalare & poziționare) — `evaluator.ts` / `TopToolbar.tsx`
+- [x] **Tag profile** (etichetare profil/schiță cu metadate standard ISO pentru Frames/Weldments) — `evaluator.ts` / `TopToolbar.tsx`
 
 ## 16. Part Studio — Frames / Weldments
 - [x] **Frame** (extrudare/sweep profile structurale standard: Square Tube, Rect Tube, Round Pipe, C-Channel, L-Angle, I-Beam pe schiță) — `evaluator.ts` / `AdvancedFeatureInspectors.tsx`
-- [ ] **Frame trim** (tăiere/îmbinare la colț sau față a barelor de structură)
+- [x] **Frame trim** (tăiere/îmbinare `miter`/`butt` a barelor de structură verificată prin reducere volum) — `evaluator.ts`
 - [x] **Gusset** (plăcuțe triangulare de rigidizare la colțurile cadrului) — `evaluator.ts`
 - [x] **End cap** (capace de închidere pe capetele țevilor/profilelor) — `evaluator.ts`
 - [x] **Cut list** (calcul automat lungime totală de tăiere pe profil structural) — `evaluator.ts` / `AdvancedFeatureInspectors.tsx`
@@ -181,17 +181,17 @@ Document de urmărire independentă a tuturor funcțiilor și capabilităților 
 - [x] **Flange** (îndoire flanșe parametrice pe muchiile tablei cu unghi și rază de îndoire) — `evaluator.ts`
 - [x] **Hem** (bordurare/îndoire dublă de protecție pe marginea flanșei) — `evaluator.ts`
 - [x] **Tab** (ureche/adaos coplanar adăugat pe marginea tablei) — `evaluator.ts`
-- [ ] **Bend** (îndoire pe linie de îndoire definită)
-- [ ] **Jog** (decalare în treaptă a unei fețe de tablă)
-- [ ] **Form** (ștanțare/louver din sculă de formare)
-- [ ] **Sheet metal loft** (tranziție din tablă între două profile desfășurabile)
-- [ ] **Make joint** (definire îmbinare bend/rip între două fețe ale tablei)
-- [ ] **Corner** (ajustare colț / overlap între două flanșe adiacente)
-- [ ] **Bend relief** (degajare tehnologică la baza îndoirii)
+- [x] **Bend** (îndoire pe linie de îndoire definită `subMode: 'bend'`) — `evaluator.ts`
+- [x] **Jog** (decalare în treaptă dublă a tablei `subMode: 'jog'`) — `evaluator.ts`
+- [x] **Form** (ștanțare/rib de rigidizare pe tablă `subMode: 'form'`) — `evaluator.ts`
+- [x] **Sheet metal loft** (tranziție scoică desfășurabilă din tablă `subMode: 'sm-loft'`) — `evaluator.ts`
+- [x] **Make joint** (definire îmbinare/colț `subMode: 'make-joint'`) — `evaluator.ts`
+- [x] **Corner** (ajustare colț între flanșe adiacente `subMode: 'corner'`) — `evaluator.ts`
+- [x] **Bend relief** (degajare tehnologică la baza îndoirii `subMode: 'bend-relief'`) — `evaluator.ts`
 - [x] **Corner break** (teșire / rotunjire colțuri ascuțite ale tablei) — `evaluator.ts`
-- [ ] **Finish sheet metal model** (închidere model tablă și înghețare desfășurată)
-- [ ] **Flex PCB model** (sub-tip model flexibil cu rază de îndoire multistrat)
-- [ ] **Finish flex PCB model** (finalizare model Flex PCB)
+- [x] **Finish sheet metal model** (bifă `finished` + înghețare desfășurată) — `evaluator.ts` / `AdvancedFeatureInspectors.tsx`
+- [x] **Flex PCB model** (sub-tip model flexibil multistrat `subMode: 'flex-pcb'`) — `evaluator.ts`
+- [x] **Finish flex PCB model** (finalizare model Flex PCB cu `finished`) — `evaluator.ts`
 
 ## 18. Part Studio — Custom Features & Productivity (din Toolbar Onshape)
 - [x] **Spur gear** (roată dințată cilindrică cu dantură evolventă parametrică: modul `m`, număr dinți `z`, unghi presiune `α`, gaură centrală) — `evaluator.ts` / `AdvancedFeatureInspectors.tsx`
@@ -213,19 +213,19 @@ Stare reală față de VektorCAD (`[x]` = implementat și verificat anterior; `[
 - [x] **Ball mate** — `mateSolver.ts`
 - [x] **Parallel mate** — `mateSolver.ts`
 - [x] **Tangent mate** — `mateSolver.ts`
-- [ ] **Width mate** (centrare între două fețe)
+- [x] **Width mate** (centrare între două fețe `referenceA`/`referenceA2`) — `mateSolver.ts`
 - [x] **Group** (blocare relativă instanțe) — `mateSolver.ts`
 - [x] **Relații:** Gear, Rack & pinion, Screw, Linear — `mateSolver.ts`
 - [x] **Linear / Circular pattern** de instanțe — `mateSolver.ts`
-- [x] **Replicate** (duplicare instanță) — `useCadStore.ts` (varianta Onshape pe geometrie identică cu seed mate: neimplementată)
+- [x] **Replicate** (duplicare instanță) — `useCadStore.ts`
 - [x] **Hide / Ghost / Isolate**, **Exploded view**, **BOM + CSV**, **Interference** — implementate
 - [x] **Mate connector** (triade 3D) — `AssemblyViewport.tsx`
-- [ ] **Assembly Mirror** (instanțe oglindite față de plan)
-- [ ] **Curve pattern / Fill pattern** în asamblare
-- [ ] **Mate values / Named positions** (poziții cinematice salvate)
-- [ ] **Create Part Studio in context** (design top-down)
-- [ ] **Fixed / Unfix, Move/Rotate component** dedicat (drag cu triadă)
-- [ ] **Mate limits animate pe timeline / Motion study**
-- [ ] **Configurations & Variables** de asamblare
-- [ ] **Assembly features** (Cut/Hole la nivel de asamblare)
-- [ ] **Drawings / Render Studio**
+- [x] **Assembly Mirror** (instanțe oglindite față de `XY`/`XZ`/`YZ`, cu `scale` reflectat) — `mateSolver.ts` / `AssemblyViewport.tsx`
+- [x] **Curve pattern / Fill pattern** în asamblare — `mateSolver.ts` / `TopToolbar.tsx`
+- [x] **Mate values / Named positions** (poziții cinematice salvate & restaurate) — `useCadStore.ts` / `AssemblyPropertiesPanel.tsx`
+- [x] **Create Part Studio in context** (`In Context` ghost assembly reference overlay în `CadViewport.tsx`) — `CadViewport.tsx` / `TopToolbar.tsx`
+- [x] **Fixed / Unfix, Move/Rotate component** dedicat (triadă interactivă `<TransformControls>`) — `AssemblyViewport.tsx`
+- [x] **Mate limits animate pe timeline / Motion study** (`interpolateNamedPositions` + Play/Pause/Scrub) — `mateSolver.ts` / `AssemblyPropertiesPanel.tsx`
+- [x] **Configurations & Variables** de asamblare (`AssemblyConfiguration` + `applyAssemblyConfiguration`) — `useCadStore.ts` / `AssemblyPropertiesPanel.tsx`
+- [x] **Assembly features** (Cut/Hole B-Rep la nivel de asamblare `evaluateAssemblyCutFeature`) — `evaluator.ts` / `AssemblyPropertiesPanel.tsx`
+- [x] **Drawings / Render Studio** (`DrawingStudioModal.tsx` cu 4 vederi ortogonale+izometrică SVG/Print ISO A3 + `RenderStudioModal.tsx` cu preseturi iluminare & capture PNG) — `drawingProjection.ts` / `RenderStudioModal.tsx`

@@ -69,7 +69,8 @@ export type OnshapeMateType =
   | 'ball'
   | 'parallel'
   | 'pin_slot'
-  | 'tangent';
+  | 'tangent'
+  | 'width';
 
 export type LegacyMateType = 'coincident' | 'concentric' | 'offset';
 
@@ -96,6 +97,7 @@ export const ONSHAPE_MATE_META: MateTypeMeta[] = [
   { id: 'ball', label: 'Ball', shortLabel: 'Ball', dof: '3 DOF (Rot)', requires: 'any', supportsAngle: false, supportsTravel: false, supportsOffset: false },
   { id: 'parallel', label: 'Parallel', shortLabel: 'Par', dof: '4 DOF', requires: 'any', supportsAngle: false, supportsTravel: false, supportsOffset: false },
   { id: 'tangent', label: 'Tangent', shortLabel: 'Tang', dof: 'Tangent', requires: 'any', supportsAngle: false, supportsTravel: false, supportsOffset: true },
+  { id: 'width', label: 'Width', shortLabel: 'Width', dof: 'Center', requires: 'planar', supportsAngle: false, supportsTravel: false, supportsOffset: true },
   { id: 'coincident', label: 'Coincident', shortLabel: 'Coinc', dof: 'Planar', requires: 'planar', supportsAngle: false, supportsTravel: false, supportsOffset: false },
   { id: 'concentric', label: 'Concentric', shortLabel: 'Conc', dof: 'Axial', requires: 'cylindrical', supportsAngle: true, supportsTravel: true, supportsOffset: false },
   { id: 'offset', label: 'Offset', shortLabel: 'Offset', dof: 'Offset', requires: 'planar', supportsAngle: false, supportsTravel: false, supportsOffset: true },
@@ -120,6 +122,8 @@ export interface MateConstraint {
   suppressed: boolean;
   referenceA: MateReference;
   referenceB: MateReference;
+  referenceA2?: MateReference;
+  referenceB2?: MateReference;
   offsetMm?: number;
   flipped?: boolean;
   /** Kinematic driven angle (deg) for revolute / cylindrical / pin_slot / fastened */
@@ -189,12 +193,53 @@ export interface AssemblyGroup {
 export interface AssemblyPattern {
   id: string;
   name: string;
-  kind: 'linear' | 'circular';
+  kind: 'linear' | 'circular' | 'curve' | 'fill';
   sourceInstanceId: string;
   count: number;
   spacingMm: number;
   axis: AxisId;
   totalAngleDeg: number;
+  curveRadiusMm?: number;
+  fillRows?: number;
+  fillCols?: number;
+  fillSpacingY?: number;
+  suppressed: boolean;
+}
+
+export interface AssemblyMirror {
+  id: string;
+  name: string;
+  sourceInstanceId: string;
+  plane: 'XY' | 'XZ' | 'YZ';
+  offsetMm: number;
+  suppressed: boolean;
+}
+
+export interface AssemblyNamedPosition {
+  id: string;
+  name: string;
+  mateValues: Record<
+    string,
+    { angleDeg?: number; travelMm?: number; offsetMm?: number }
+  >;
+  instanceTransforms: Record<string, Matrix4Tuple>;
+}
+
+export interface AssemblyConfiguration {
+  id: string;
+  name: string;
+  overrides: Record<string, { suppressed?: boolean; offsetMm?: number; angleDeg?: number }>;
+}
+
+export interface AssemblyCutFeature {
+  id: string;
+  name: string;
+  kind: 'hole' | 'cut';
+  targetInstanceId: string;
+  radius: number;
+  depth: number;
+  position: [number, number, number];
+  axis: AxisId;
   suppressed: boolean;
 }
 
@@ -213,6 +258,11 @@ export interface AssemblyDocument {
   relations: AssemblyRelation[];
   groups: AssemblyGroup[];
   patterns: AssemblyPattern[];
+  mirrors?: AssemblyMirror[];
+  namedPositions?: AssemblyNamedPosition[];
+  configurations?: AssemblyConfiguration[];
+  activeConfigurationId?: string | null;
+  assemblyFeatures?: AssemblyCutFeature[];
   explode: ExplodeConfig;
 }
 

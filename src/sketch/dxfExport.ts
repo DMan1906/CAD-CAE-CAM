@@ -207,6 +207,7 @@ export function serializeSketchToDXF(sketch: SketchFeature): string {
     } else if (
       ent.kind === 'polygon' ||
       ent.kind === 'ellipse' ||
+      ent.kind === 'elliptical-arc' ||
       ent.kind === 'slot' ||
       ent.kind === 'spline' ||
       ent.kind === 'bezier' ||

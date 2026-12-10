@@ -346,7 +346,8 @@ export function transformSketchEntities(
       }
       case 'rectangle':
       case 'polygon':
-      case 'ellipse': {
+      case 'ellipse':
+      case 'elliptical-arc': {
         const p = T([e.cx, e.cy]);
         return { ...e, cx: p[0], cy: p[1], rotationDeg: (e.rotationDeg ?? 0) + rotDeg };
       }
@@ -467,6 +468,79 @@ export function parseDxfToSketchEntities(dxf: string): SketchEntity[] {
       }
       if (closed && n > 2) {
         out.push(mkLine([num(xs[n - 1]), num(ys[n - 1])], [num(xs[0]), num(ys[0])]));
+      }
+    }
+  }
+  return out;
+}
+
+/** Intersection: slice every B-Rep mesh triangle with the sketch plane and project 2D segments. */
+export function intersectBodyMeshWithSketchPlane(
+  frame: SketchPlaneFrame,
+  vertices: number[],
+  triangles: number[],
+): SketchEntity[] {
+  const n = frame.normal;
+  const o = frame.origin;
+  const signedDist = (vIdx: number): number => {
+    const x = vertices[vIdx * 3] - o[0];
+    const y = vertices[vIdx * 3 + 1] - o[1];
+    const z = vertices[vIdx * 3 + 2] - o[2];
+    return x * n[0] + y * n[1] + z * n[2];
+  };
+  const pt3 = (vIdx: number): [number, number, number] => [
+    vertices[vIdx * 3],
+    vertices[vIdx * 3 + 1],
+    vertices[vIdx * 3 + 2],
+  ];
+  const lerp3 = (
+    a: [number, number, number],
+    b: [number, number, number],
+    t: number,
+  ): [number, number, number] => [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ];
+
+  const out: SketchEntity[] = [];
+  const seen = new Set<string>();
+  const key = (a: Pt, b: Pt) => {
+    const ka = `${a[0].toFixed(2)},${a[1].toFixed(2)}`;
+    const kb = `${b[0].toFixed(2)},${b[1].toFixed(2)}`;
+    return ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+  };
+
+  for (let i = 0; i + 2 < triangles.length; i += 3) {
+    const i0 = triangles[i];
+    const i1 = triangles[i + 1];
+    const i2 = triangles[i + 2];
+    const d0 = signedDist(i0);
+    const d1 = signedDist(i1);
+    const d2 = signedDist(i2);
+    const cross: Pt[] = [];
+    const pairs: Array<[number, number, number, number]> = [
+      [i0, d0, i1, d1],
+      [i1, d1, i2, d2],
+      [i2, d2, i0, d0],
+    ];
+    for (const [ia, da, ib, db] of pairs) {
+      if ((da > 1e-5 && db < -1e-5) || (da < -1e-5 && db > 1e-5)) {
+        const t = da / (da - db);
+        cross.push(worldToPlane2D(frame, lerp3(pt3(ia), pt3(ib), t)));
+      } else if (Math.abs(da) <= 1e-5 && Math.abs(db) <= 1e-5) {
+        cross.push(worldToPlane2D(frame, pt3(ia)), worldToPlane2D(frame, pt3(ib)));
+      }
+    }
+    if (cross.length >= 2) {
+      const a = cross[0];
+      const b = cross[1];
+      if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.05) {
+        const k = key(a, b);
+        if (!seen.has(k)) {
+          seen.add(k);
+          out.push(mkLine(a, b));
+        }
       }
     }
   }

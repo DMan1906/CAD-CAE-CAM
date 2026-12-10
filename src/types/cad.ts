@@ -86,6 +86,7 @@ export type SketchTool =
   | 'arc'
   | 'center-arc'
   | 'tangent-arc'
+  | 'elliptical-arc'
   | 'conic'
   | 'polygon'
   | 'circumscribed-polygon'
@@ -286,11 +287,25 @@ export interface SketchTextEntity {
   construction?: boolean;
 }
 
+export interface SketchEllipticalArcEntity {
+  id: string;
+  kind: 'elliptical-arc';
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  startAngleDeg: number;
+  endAngleDeg: number;
+  rotationDeg?: number;
+  construction?: boolean;
+}
+
 export type SketchEntity =
   | SketchRectEntity
   | SketchCircleEntity
   | SketchLineEntity
   | SketchArcEntity
+  | SketchEllipticalArcEntity
   | SketchPolygonEntity
   | SketchEllipseEntity
   | SketchSlotEntity
@@ -333,6 +348,24 @@ export interface CylinderFeature extends BaseFeatureNode {
   operation: BooleanOperation;
 }
 
+export interface SketchAppliedConstraint {
+  id: string;
+  type: string;
+  entityIds: string[];
+  label: string;
+}
+
+export interface SketchImageOverlay {
+  id: string;
+  name: string;
+  dataUrl: string;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  opacity?: number;
+}
+
 export interface SketchFeature extends BaseFeatureNode {
   type: 'sketch';
   plane: SketchPlaneRef;
@@ -340,6 +373,8 @@ export interface SketchFeature extends BaseFeatureNode {
   variables: SketchVariable[];
   constraints: SketchConstraint2D[];
   dimensions?: SketchDimension[];
+  appliedConstraints?: SketchAppliedConstraint[];
+  referenceImages?: SketchImageOverlay[];
 }
 
 export interface OffsetPlaneFeature extends BaseFeatureNode {
@@ -612,19 +647,113 @@ export interface CompositePartFeature extends BaseFeatureNode {
 
 export interface SurfaceFeature extends BaseFeatureNode {
   type: 'surface';
-  mode: 'offset' | 'ruled' | 'fill';
+  mode:
+    | 'offset'
+    | 'ruled'
+    | 'fill'
+    | 'boundary'
+    | 'move-boundary'
+    | 'mutual-trim'
+    | 'constrained';
   targetBodyId?: string;
   faceIndices: number[];
   sketchIds: string[];
   offsetMm: number;
   thicknessMm: number;
+  extensionMm?: number;
+}
+
+export interface FaceBlendFeature extends BaseFeatureNode {
+  type: 'face-blend';
+  targetBodyId: string;
+  faceIndicesA: number[];
+  faceIndicesB: number[];
+  radius: number;
+}
+
+export interface WrapFeature extends BaseFeatureNode {
+  type: 'wrap';
+  sketchId: string;
+  targetBodyId: string;
+  cylinderRadius: number;
+  thickness: number;
+  operation: BooleanOperation;
+}
+
+export interface DecalFeature extends BaseFeatureNode {
+  type: 'decal';
+  targetBodyId: string;
+  faceIndex: number;
+  label: string;
+  width: number;
+  height: number;
+  rotationDeg?: number;
+  imageDataUrl?: string;
+}
+
+export interface ModifyFilletFeature extends BaseFeatureNode {
+  type: 'modify-fillet';
+  targetBodyId: string;
+  edgeIndices: number[];
+  newRadius: number;
+  removeFillet?: boolean;
+}
+
+export interface DeleteFaceFeature extends BaseFeatureNode {
+  type: 'delete-face';
+  targetBodyId: string;
+  faceIndices: number[];
+  heal: boolean;
+}
+
+export interface ReplaceFaceFeature extends BaseFeatureNode {
+  type: 'replace-face';
+  targetBodyId: string;
+  faceIndex: number;
+  planeId: OriginPlaneId;
+  offsetMm: number;
 }
 
 export interface Curve3DFeature extends BaseFeatureNode {
   type: 'curve-3d';
-  mode: 'fit-spline' | 'bridging' | 'routing';
+  mode:
+    | 'fit-spline'
+    | 'bridging'
+    | 'routing'
+    | 'projected'
+    | 'composite'
+    | 'intersection'
+    | 'trim'
+    | 'offset'
+    | 'isocline'
+    | 'isoparametric'
+    | 'edit-curve';
   points: Array<[number, number, number]>;
   pipeRadius: number;
+  offsetMm?: number;
+  tStart?: number;
+  tEnd?: number;
+  draftAngleDeg?: number;
+  uvParam?: number;
+  cylinderRadius?: number;
+}
+
+export interface DerivedFeature extends BaseFeatureNode {
+  type: 'derived';
+  sourcePartId: 'lib-shaft' | 'lib-plate' | 'lib-spacer';
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  offsetZ: number;
+  operation: BooleanOperation;
+}
+
+export interface TagProfileFeature extends BaseFeatureNode {
+  type: 'tag-profile';
+  sketchId: string;
+  standard: string;
+  profileName: string;
+  material: string;
 }
 
 export interface MateConnectorFeature extends BaseFeatureNode {
@@ -660,6 +789,7 @@ export interface FrameFeature extends BaseFeatureNode {
   wallThickness: number;
   addEndCaps: boolean;
   addGussets: boolean;
+  trimMode?: 'none' | 'miter' | 'butt' | 'trim-to-face';
   operation: BooleanOperation;
 }
 
@@ -680,6 +810,20 @@ export interface SheetMetalFeature extends BaseFeatureNode {
   cornerBreakMm: number;
   tabWidth: number;
   tabLength: number;
+  subMode?:
+    | 'standard'
+    | 'bend'
+    | 'jog'
+    | 'form'
+    | 'sm-loft'
+    | 'make-joint'
+    | 'corner'
+    | 'bend-relief'
+    | 'flex-pcb';
+  jogHeightMm?: number;
+  bendReliefMm?: number;
+  flexLayers?: number;
+  finished?: boolean;
   operation: BooleanOperation;
 }
 
@@ -756,7 +900,15 @@ export type FeatureNode =
   | SheetMetalFeature
   | SpurGearFeature
   | FillPatternFeature
-  | CustomScriptFeature;
+  | CustomScriptFeature
+  | FaceBlendFeature
+  | WrapFeature
+  | DecalFeature
+  | ModifyFilletFeature
+  | DeleteFaceFeature
+  | ReplaceFaceFeature
+  | DerivedFeature
+  | TagProfileFeature;
 
 export type SelectionTarget =
   | { kind: 'feature'; featureId: string }

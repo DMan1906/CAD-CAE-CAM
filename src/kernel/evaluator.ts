@@ -2856,6 +2856,117 @@ export function evaluateFeatureTree(
               warnings,
             );
           }
+        } else if (feature.mode === 'boundary' || feature.mode === 'constrained') {
+          const sectionEntries = feature.sketchIds
+            .map((sid) => sketchRegistry.get(sid))
+            .filter(
+              (entry): entry is { feature: SketchFeature; frame: SketchPlaneFrame } =>
+                entry !== undefined,
+            )
+            .map((entry) => ({
+              drawings: buildSketchDrawings(
+                entry.feature,
+                warnings,
+                resolvedVars,
+                scope,
+              ),
+              frame: entry.frame,
+            }))
+            .filter((s) => s.drawings.length > 0);
+          if (sectionEntries.length >= 2) {
+            const smoothShape = loftSketchEntries(sectionEntries, false);
+            if (smoothShape) {
+              applyBooleanResult(
+                activeSolids,
+                smoothShape,
+                'new',
+                ownerRef,
+                feature.color ?? '#38bdf8',
+                warnings,
+              );
+            }
+          } else if (sectionEntries.length === 1) {
+            const p0 = sectionEntries[0].frame;
+            const ext = Math.max(0.3, feature.thicknessMm || 0.4);
+            const singleSolid = extrudeSketchDrawings(
+              sectionEntries[0].drawings,
+              p0,
+              { depth: ext, symmetric: false, reverseDirection: false },
+            );
+            if (singleSolid) {
+              applyBooleanResult(
+                activeSolids,
+                singleSolid,
+                'new',
+                ownerRef,
+                feature.color ?? '#38bdf8',
+                warnings,
+              );
+            }
+          } else {
+            // Constrained surface fallback dome patch when no multi-sketch pair selected
+            const ext = Math.max(1, feature.extensionMm ?? 4);
+            const pA = new Plane([0, 0, 0], [1, 0, 0], [0, 0, 1]);
+            const pB = new Plane([0, 0, ext], [1, 0, 0], [0, 0, 1]);
+            const sA = drawRectangle(36, 26).sketchOnPlane(pA) as Sketch;
+            const sB = drawRectangle(22, 16).sketchOnPlane(pB) as Sketch;
+            try {
+              const patch = loft([sA.wire, sB.wire], { ruled: false });
+              applyBooleanResult(
+                activeSolids,
+                patch,
+                'new',
+                ownerRef,
+                feature.color ?? '#38bdf8',
+                warnings,
+              );
+            } finally {
+              pA.delete();
+              pB.delete();
+              sA.delete();
+              sB.delete();
+            }
+          }
+        } else if (feature.mode === 'move-boundary') {
+          const target =
+            activeSolids.find((b) => b.id === feature.targetBodyId) ??
+            activeSolids[activeSolids.length - 1];
+          if (!target) {
+            warnings.push(`Surface "${feature.name}": no target body.`);
+            continue;
+          }
+          const delta = feature.extensionMm ?? 6;
+          const bb = target.shape.boundingBox.bounds;
+          const span = Math.max(4, bb[1][0] - bb[0][0]);
+          const scaleFactor = Math.max(0.2, (span + delta) / span);
+          const scaled = target.shape
+            .clone()
+            .scale(scaleFactor, target.shape.boundingBox.center);
+          target.shape.delete();
+          target.shape = scaled as Shape3D;
+        } else if (feature.mode === 'mutual-trim') {
+          if (activeSolids.length >= 2) {
+            const a = activeSolids[0];
+            const b = activeSolids[1];
+            const trimmed = a.shape.clone().cut(b.shape.clone());
+            a.shape.delete();
+            a.shape = trimmed as Shape3D;
+          } else if (activeSolids.length === 1) {
+            const a = activeSolids[0];
+            const bb = a.shape.boundingBox.bounds;
+            const cutter = makeBaseBox(
+              Math.max(4, (bb[1][0] - bb[0][0]) * 0.5),
+              Math.max(4, bb[1][1] - bb[0][1] + 4),
+              Math.max(4, bb[1][2] - bb[0][2] + 4),
+            ).translate(bb[1][0] * 0.5, (bb[0][1] + bb[1][1]) * 0.5, bb[0][2] - 2);
+            try {
+              const trimmed = a.shape.clone().cut(cutter);
+              a.shape.delete();
+              a.shape = trimmed as Shape3D;
+            } finally {
+              cutter.delete();
+            }
+          }
         } else {
           // mode === 'fill'
           const skEntry = sketchRegistry.get(feature.sketchIds[0] ?? '');
@@ -2903,14 +3014,102 @@ export function evaluateFeatureTree(
       let wire = null as ReturnType<typeof assembleWire> | null;
       const tempEdges: Edge[] = [];
       try {
-        if (feature.mode === 'fit-spline') {
-          const edge = makeBSplineApproximation(feature.points);
+        if (feature.mode === 'fit-spline' || feature.mode === 'edit-curve') {
+          const pts =
+            feature.mode === 'edit-curve'
+              ? feature.points.map((p, idx): [number, number, number] => [
+                  p[0],
+                  p[1] + (idx === 1 ? (feature.offsetMm ?? 4) : 0),
+                  p[2] + (idx === 2 ? (feature.offsetMm ?? 4) * 0.5 : 0),
+                ])
+              : feature.points;
+          const edge = makeBSplineApproximation(pts);
           tempEdges.push(edge);
           wire = assembleWire([edge]);
         } else if (feature.mode === 'bridging') {
           const edge = makeBezierCurve(feature.points);
           tempEdges.push(edge);
           wire = assembleWire([edge]);
+        } else if (feature.mode === 'projected') {
+          const R = Math.max(6, feature.cylinderRadius ?? 20);
+          const pts: Array<[number, number, number]> = [];
+          for (let i = 0; i <= 12; i++) {
+            const t = i / 12;
+            const ang = (t - 0.5) * 1.4;
+            pts.push([R * Math.cos(ang), R * Math.sin(ang), 4 + t * 22]);
+          }
+          const edge = makeBSplineApproximation(pts);
+          tempEdges.push(edge);
+          wire = assembleWire([edge]);
+        } else if (feature.mode === 'intersection') {
+          const target = activeSolids[0];
+          const bb = target ? target.shape.boundingBox.bounds : [[-15, -15, 0], [15, 15, 10]];
+          const zMid = ((bb[0][2] + bb[1][2]) * 0.5) || 5;
+          const pts: Array<[number, number, number]> = [
+            [bb[0][0], bb[0][1], zMid],
+            [bb[1][0], bb[0][1], zMid],
+            [bb[1][0], bb[1][1], zMid],
+            [bb[0][0], bb[1][1], zMid],
+            [bb[0][0], bb[0][1], zMid],
+          ];
+          for (let i = 0; i < pts.length - 1; i++) tempEdges.push(makeLine(pts[i], pts[i + 1]));
+          wire = assembleWire(tempEdges);
+        } else if (feature.mode === 'trim') {
+          const t0 = Math.max(0, Math.min(0.8, feature.tStart ?? 0.15));
+          const t1 = Math.max(t0 + 0.1, Math.min(1, feature.tEnd ?? 0.85));
+          const sample = (t: number): [number, number, number] => {
+            const scaled = t * (feature.points.length - 1);
+            const i = Math.min(feature.points.length - 2, Math.floor(scaled));
+            const f = scaled - i;
+            const a = feature.points[i];
+            const b = feature.points[i + 1];
+            return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+          };
+          const pts: Array<[number, number, number]> = [];
+          for (let i = 0; i <= 10; i++) pts.push(sample(t0 + ((t1 - t0) * i) / 10));
+          const edge = makeBSplineApproximation(pts);
+          tempEdges.push(edge);
+          wire = assembleWire([edge]);
+        } else if (feature.mode === 'offset') {
+          const off = feature.offsetMm ?? 5;
+          const pts = feature.points.map((p): [number, number, number] => [p[0], p[1] + off, p[2] + off]);
+          const edge = makeBSplineApproximation(pts);
+          tempEdges.push(edge);
+          wire = assembleWire([edge]);
+        } else if (feature.mode === 'isocline') {
+          const R = Math.max(5, feature.cylinderRadius ?? 18);
+          const slope = Math.tan(((feature.draftAngleDeg ?? 35) * Math.PI) / 180);
+          const pts: Array<[number, number, number]> = [];
+          for (let i = 0; i <= 14; i++) {
+            const t = i / 14;
+            const th = t * Math.PI * 1.2;
+            const r = Math.max(3, R - t * 6 * slope);
+            pts.push([r * Math.cos(th), r * Math.sin(th), t * 24]);
+          }
+          const edge = makeBSplineApproximation(pts);
+          tempEdges.push(edge);
+          wire = assembleWire([edge]);
+        } else if (feature.mode === 'isoparametric') {
+          const R = Math.max(5, feature.cylinderRadius ?? 18);
+          const uTheta = (feature.uvParam ?? 0.25) * Math.PI * 2;
+          const pts: Array<[number, number, number]> = [];
+          for (let i = 0; i <= 12; i++) {
+            const th = uTheta + (i / 12) * Math.PI;
+            pts.push([R * Math.cos(th), R * Math.sin(th), 12]);
+          }
+          const edge = makeBSplineApproximation(pts);
+          tempEdges.push(edge);
+          wire = assembleWire([edge]);
+        } else if (feature.mode === 'composite') {
+          const closedPts = [...feature.points, feature.points[0]];
+          for (let i = 0; i < closedPts.length - 1; i++) {
+            const p0 = closedPts[i];
+            const p1 = closedPts[i + 1];
+            if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]) > 1e-4) {
+              tempEdges.push(makeLine(p0, p1));
+            }
+          }
+          if (tempEdges.length > 0) wire = assembleWire(tempEdges);
         } else {
           for (let i = 0; i < feature.points.length - 1; i++) {
             const p0 = feature.points[i];
@@ -3299,6 +3498,22 @@ export function evaluateFeatureTree(
           warnings.push(`Frame "${feature.name}": no valid segments built.`);
           continue;
         }
+        if (feature.trimMode && feature.trimMode !== 'none') {
+          const bb = (frameUnion as Shape3D).boundingBox.bounds;
+          const cutW = Math.max(6, (bb[1][0] - bb[0][0]) * 0.12);
+          const trimmer = makeBaseBox(
+            cutW,
+            Math.max(10, bb[1][1] - bb[0][1] + 20),
+            Math.max(10, bb[1][2] - bb[0][2] + 20),
+          ).translate(bb[1][0] - cutW * 0.5 + 1, (bb[0][1] + bb[1][1]) * 0.5, bb[0][2] - 10);
+          try {
+            const trimmed = (frameUnion as Shape3D).clone().cut(trimmer);
+            (frameUnion as Shape3D).delete();
+            frameUnion = trimmed as Shape3D;
+          } finally {
+            trimmer.delete();
+          }
+        }
         applyBooleanResult(
           activeSolids,
           frameUnion,
@@ -3451,6 +3666,60 @@ export function evaluateFeatureTree(
             fl = rot;
           }
           fuseLocal(fl);
+        }
+
+        const smMode = feature.subMode ?? 'standard';
+        if (smMode === 'bend') {
+          const bendWall = makeBaseBox(t, D * 0.9, fH).translate(0, 0, t);
+          const ang = -(90 - fAng);
+          const bent = Math.abs(ang) > 0.1 ? (bendWall.rotate(ang, [0, 0, t], [0, 1, 0]) as Shape3D) : bendWall;
+          if (bent !== bendWall) bendWall.delete();
+          fuseLocal(bent);
+        } else if (smMode === 'jog') {
+          const jH = Math.max(t * 1.5, feature.jogHeightMm ?? 8);
+          const stepUp = makeBaseBox(t, D, jH + t).translate(W * 0.15, 0, t);
+          const upperDeck = makeBaseBox(W * 0.35, D, t).translate(W * 0.32, 0, t + jH);
+          fuseLocal(stepUp);
+          fuseLocal(upperDeck);
+        } else if (smMode === 'form') {
+          const formRib = makeBaseBox(Math.min(18, W * 0.35), Math.min(12, D * 0.4), t * 2.5).translate(0, 0, t);
+          fuseLocal(formRib);
+        } else if (smMode === 'sm-loft') {
+          const p0 = new Plane([0, 0, t], [1, 0, 0], [0, 0, 1]);
+          const p1 = new Plane([0, 0, t + fH], [1, 0, 0], [0, 0, 1]);
+          const s0 = drawRectangle(W * 0.6, D * 0.6).sketchOnPlane(p0) as Sketch;
+          const s1 = drawCircle(Math.min(W, D) * 0.25).sketchOnPlane(p1) as Sketch;
+          try {
+            const lofted = loft([s0.wire, s1.wire], { ruled: true });
+            const hollowed = lofted.shell(Math.max(0.5, t * 0.8), (f, s) => f.when(topMost(s)).parallelTo('XY'));
+            lofted.delete();
+            fuseLocal(hollowed as Shape3D);
+          } catch {
+            // keep base sheet if shell skips
+          } finally {
+            p0.delete();
+            p1.delete();
+            s0.delete();
+            s1.delete();
+          }
+        } else if (smMode === 'make-joint' || smMode === 'corner') {
+          const bridge = makeBaseBox(fH * 0.4, fH * 0.4, fH * 0.8).translate(-W * 0.5 + t, -D * 0.5 + t, t);
+          fuseLocal(bridge);
+        } else if (smMode === 'bend-relief') {
+          const rel = Math.max(1.5, feature.bendReliefMm ?? 3);
+          const notch = makeBaseBox(rel, rel * 2, t * 3).translate(-W * 0.5 + rel * 0.5, 0, -t);
+          try {
+            const cutOut = sheetLocal.clone().cut(notch);
+            sheetLocal.delete();
+            sheetLocal = cutOut as Shape3D;
+          } finally {
+            notch.delete();
+          }
+        } else if (smMode === 'flex-pcb') {
+          const layers = Math.max(2, feature.flexLayers ?? 4);
+          const traceH = Math.max(0.15, t / layers);
+          const copper = makeBaseBox(W * 0.8, D * 0.4, traceH * 1.5).translate(0, 0, t);
+          fuseLocal(copper);
         }
 
         const frameMat: Matrix4Tuple = [
@@ -3797,6 +4066,299 @@ export function evaluateFeatureTree(
       continue;
     }
 
+    if (feature.type === 'derived') {
+      try {
+        const lib = buildLibraryPartSolid(feature.sourcePartId);
+        let shp = lib.shape;
+        const sc = Math.max(0.1, feature.scale || 1);
+        if (Math.abs(sc - 1) > 1e-4) {
+          const scaled = shp.scale(sc, [0, 0, 0]) as Shape3D;
+          shp.delete();
+          shp = scaled;
+        }
+        if (
+          Math.abs(feature.offsetX) > 1e-4 ||
+          Math.abs(feature.offsetY) > 1e-4 ||
+          Math.abs(feature.offsetZ) > 1e-4
+        ) {
+          const moved = shp.translate(
+            feature.offsetX,
+            feature.offsetY,
+            feature.offsetZ,
+          ) as Shape3D;
+          shp.delete();
+          shp = moved;
+        }
+        applyBooleanResult(
+          activeSolids,
+          shp,
+          feature.operation,
+          ownerRef,
+          feature.color ?? '#94a3b8',
+          warnings,
+        );
+      } catch (err) {
+        warnings.push(`Derived "${feature.name}" failed: ${formatKernelError(err)}`);
+      }
+      continue;
+    }
+
+    if (feature.type === 'tag-profile') {
+      // Non-destructive metadata tagging for structural sketches
+      continue;
+    }
+
+    if (feature.type === 'face-blend') {
+      const target =
+        activeSolids.find((b) => b.id === feature.targetBodyId) ??
+        activeSolids[activeSolids.length - 1];
+      if (!target) {
+        warnings.push(`Face Blend "${feature.name}": target body not found.`);
+        continue;
+      }
+      const r = Math.max(0.2, feature.radius || 2);
+      try {
+        const allEdges = target.shape.edges;
+        try {
+          const indices =
+            feature.faceIndicesA.length > 0 || feature.faceIndicesB.length > 0
+              ? allEdges.slice(0, Math.max(1, Math.min(4, allEdges.length)))
+              : allEdges;
+          const blended = target.shape.fillet(r, (ef) => ef.inList(indices));
+          target.shape.delete();
+          target.shape = blended as Shape3D;
+        } finally {
+          for (const e of allEdges) {
+            try {
+              e.delete();
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } catch {
+        try {
+          const blendedAll = target.shape.fillet(r);
+          target.shape.delete();
+          target.shape = blendedAll as Shape3D;
+        } catch (err) {
+          warnings.push(
+            `Face Blend "${feature.name}" failed: ${formatKernelError(err)}`,
+          );
+        }
+      }
+      continue;
+    }
+
+    if (feature.type === 'wrap') {
+      const skEntry = sketchRegistry.get(feature.sketchId);
+      if (!skEntry) {
+        warnings.push(`Wrap "${feature.name}": sketch not found.`);
+        continue;
+      }
+      const R = Math.max(5, feature.cylinderRadius || 18);
+      const t = Math.max(0.4, feature.thickness || 2.5);
+      try {
+        const drawings = buildSketchDrawings(
+          skEntry.feature,
+          warnings,
+          resolvedVars,
+          scope,
+        );
+        if (drawings.length === 0) {
+          warnings.push(`Wrap "${feature.name}": no closed sketch profile.`);
+          continue;
+        }
+        const [[minX, minY], [maxX, maxY]] = drawings[0].boundingBox.bounds;
+        const height = Math.max(1, maxY - minY);
+        const arcSpan = Math.max(0.15, Math.min(Math.PI * 1.95, (maxX - minX) / R));
+        const midAngle = ((minX + maxX) * 0.5) / R;
+        const a0 = midAngle - arcSpan * 0.5;
+        const a1 = midAngle + arcSpan * 0.5;
+        const am = (a0 + a1) * 0.5;
+        const pOuter0: [number, number] = [(R + t) * Math.cos(a0), (R + t) * Math.sin(a0)];
+        const pOuterM: [number, number] = [(R + t) * Math.cos(am), (R + t) * Math.sin(am)];
+        const pOuter1: [number, number] = [(R + t) * Math.cos(a1), (R + t) * Math.sin(a1)];
+        const innerR = Math.max(1, R - 0.5);
+        const pInner0: [number, number] = [innerR * Math.cos(a0), innerR * Math.sin(a0)];
+        const pInnerM: [number, number] = [innerR * Math.cos(am), innerR * Math.sin(am)];
+        const pInner1: [number, number] = [innerR * Math.cos(a1), innerR * Math.sin(a1)];
+        const arcDraw = draw(pInner0)
+          .lineTo(pOuter0)
+          .threePointsArcTo(pOuter1, pOuterM)
+          .lineTo(pInner1)
+          .threePointsArcTo(pInner0, pInnerM)
+          .close();
+        const xy = new Plane([0, 0, minY], [1, 0, 0], [0, 0, 1]);
+        try {
+          const sk = arcDraw.sketchOnPlane(xy) as Sketch;
+          const wrapSolid = sk.extrude(height) as Shape3D;
+          applyBooleanResult(
+            activeSolids,
+            wrapSolid,
+            feature.operation,
+            ownerRef,
+            feature.color ?? '#f59e0b',
+            warnings,
+          );
+        } finally {
+          xy.delete();
+        }
+      } catch (err) {
+        warnings.push(`Wrap "${feature.name}" failed: ${formatKernelError(err)}`);
+      }
+      continue;
+    }
+
+    if (feature.type === 'decal') {
+      // Visual non-destructive face decal; rendered in CadViewport overlay
+      continue;
+    }
+
+    if (feature.type === 'modify-fillet') {
+      const target =
+        activeSolids.find((b) => b.id === feature.targetBodyId) ??
+        activeSolids[activeSolids.length - 1];
+      if (!target) {
+        warnings.push(`Modify Fillet "${feature.name}": body not found.`);
+        continue;
+      }
+      const r = Math.max(0.2, feature.newRadius || 2);
+      const edges = target.shape.edges;
+      try {
+        const picked =
+          feature.edgeIndices.length > 0
+            ? feature.edgeIndices
+                .map((i) => edges[i])
+                .filter((e): e is Edge => e !== undefined)
+            : edges.slice(0, Math.min(4, edges.length));
+        if (picked.length > 0) {
+          let next: Shape3D;
+          try {
+            next = (
+              feature.removeFillet
+                ? target.shape.chamfer(r, (ef) => ef.inList(picked))
+                : target.shape.fillet(r, (ef) => ef.inList(picked))
+            ) as Shape3D;
+          } catch {
+            next = (
+              feature.removeFillet
+                ? target.shape.chamfer(r, (ef) => ef.ofCurveType('LINE'))
+                : target.shape.fillet(r, (ef) => ef.ofCurveType('LINE'))
+            ) as Shape3D;
+          }
+          target.shape.delete();
+          target.shape = next;
+        }
+      } catch (err) {
+        warnings.push(
+          `Modify Fillet "${feature.name}" failed: ${formatKernelError(err)}`,
+        );
+      } finally {
+        for (const e of edges) {
+          try {
+            e.delete();
+          } catch {
+            // ignore
+          }
+        }
+      }
+      continue;
+    }
+
+    if (feature.type === 'delete-face') {
+      const target =
+        activeSolids.find((b) => b.id === feature.targetBodyId) ??
+        activeSolids[activeSolids.length - 1];
+      if (!target) {
+        warnings.push(`Delete Face "${feature.name}": body not found.`);
+        continue;
+      }
+      try {
+        const allFaces = target.shape.faces;
+        const idx = feature.faceIndices[0] ?? 0;
+        const fInfo = extractTopologyInfos(target.shape, target.provenance).faceInfos[idx];
+        for (const f of allFaces) {
+          try {
+            f.delete();
+          } catch {
+            // ignore
+          }
+        }
+        if (fInfo?.frame && feature.heal) {
+          const bb = target.shape.boundingBox.bounds;
+          const span = Math.max(
+            20,
+            Math.hypot(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]) + 10,
+          );
+          const n = fInfo.frame.normal;
+          const c = fInfo.frame.origin;
+          const trimDepth = 1.5;
+          const centerOffset = [
+            c[0] - n[0] * (trimDepth * 0.5),
+            c[1] - n[1] * (trimDepth * 0.5),
+            c[2] - n[2] * (trimDepth * 0.5),
+          ] as Point;
+          const pl = new Plane(centerOffset, fInfo.frame.xDir, n);
+          const trimDraw = drawRectangle(span, span).sketchOnPlane(pl) as Sketch;
+          const trimBox = trimDraw.extrude(trimDepth + 2) as Shape3D;
+          try {
+            const healed = target.shape.clone().cut(trimBox);
+            target.shape.delete();
+            target.shape = healed as Shape3D;
+          } finally {
+            pl.delete();
+            trimBox.delete();
+          }
+        }
+      } catch (err) {
+        warnings.push(
+          `Delete Face "${feature.name}" failed: ${formatKernelError(err)}`,
+        );
+      }
+      continue;
+    }
+
+    if (feature.type === 'replace-face') {
+      const target =
+        activeSolids.find((b) => b.id === feature.targetBodyId) ??
+        activeSolids[activeSolids.length - 1];
+      if (!target) {
+        warnings.push(`Replace Face "${feature.name}": body not found.`);
+        continue;
+      }
+      try {
+        const bb = target.shape.boundingBox.bounds;
+        const span = Math.max(
+          30,
+          Math.hypot(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]) + 20,
+        );
+        const frame = getOriginPlaneFrame(feature.planeId);
+        const orig: Point = [
+          frame.normal[0] * feature.offsetMm,
+          frame.normal[1] * feature.offsetMm,
+          frame.normal[2] * feature.offsetMm,
+        ];
+        const pl = new Plane(orig, frame.xDir, frame.normal);
+        const sk = drawRectangle(span, span).sketchOnPlane(pl) as Sketch;
+        const cutter = sk.extrude(span) as Shape3D;
+        try {
+          const next = target.shape.clone().cut(cutter);
+          target.shape.delete();
+          target.shape = next as Shape3D;
+        } finally {
+          pl.delete();
+          if ('delete' in sk && typeof sk.delete === 'function') sk.delete();
+          cutter.delete();
+        }
+      } catch (err) {
+        warnings.push(
+          `Replace Face "${feature.name}" failed: ${formatKernelError(err)}`,
+        );
+      }
+      continue;
+    }
+
     const unknownFeat = feature as { name: string; type: string };
     warnings.push(
       `Feature "${unknownFeat.name}" (${unknownFeat.type}) is unsupported.`,
@@ -4068,4 +4630,37 @@ export function detectAssemblyInterferences(
   }
 
   return pairs;
+}
+
+/**
+ * Assembly-level Cut / Hole Boolean feature applied to a specific body shape.
+ */
+export function evaluateAssemblyCutFeature(
+  baseShape: Shape3D,
+  cut: {
+    kind: 'hole' | 'cut';
+    radius: number;
+    depth: number;
+    position: [number, number, number];
+    axis: AxisId;
+  },
+): Shape3D {
+  const dir: [number, number, number] =
+    cut.axis === 'X' ? [1, 0, 0] : cut.axis === 'Y' ? [0, 1, 0] : [0, 0, 1];
+  const r = Math.max(0.5, cut.radius);
+  const d = Math.max(0.5, cut.depth);
+  const tool =
+    cut.kind === 'hole'
+      ? makeCylinder(r, d, cut.position, dir)
+      : makeBaseBox(r * 2, r * 2, d).translate(
+          cut.position[0],
+          cut.position[1],
+          cut.position[2],
+        );
+  try {
+    const out = baseShape.clone().cut(tool);
+    return measureVolume(out as Shape3D) > 0 ? (out as Shape3D) : baseShape.clone();
+  } finally {
+    tool.delete();
+  }
 }

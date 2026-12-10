@@ -88,6 +88,12 @@ export function AssemblyPropertiesPanel() {
   const relations = useCadStore((s) => s.assembly.relations ?? []);
   const groups = useCadStore((s) => s.assembly.groups);
   const patterns = useCadStore((s) => s.assembly.patterns);
+  const mirrors = useCadStore((s) => s.assembly.mirrors ?? []);
+  const namedPositions = useCadStore((s) => s.assembly.namedPositions ?? []);
+  const configurations = useCadStore((s) => s.assembly.configurations ?? []);
+  const activeCfgId = useCadStore((s) => s.assembly.activeConfigurationId);
+  const assemblyFeatures = useCadStore((s) => s.assembly.assemblyFeatures ?? []);
+  const motionStudy = useCadStore((s) => s.motionStudy);
   const solvedTransforms = useCadStore((s) => s.solvedAssemblyTransforms);
   const mateDiagnostics = useCadStore((s) => s.mateDiagnostics);
   const interferencePairs = useCadStore((s) => s.interferencePairs);
@@ -107,6 +113,17 @@ export function AssemblyPropertiesPanel() {
   const updateAssemblyRelation = useCadStore((s) => s.updateAssemblyRelation);
   const runInterferenceCheck = useCadStore((s) => s.runInterferenceCheck);
   const clearInterference = useCadStore((s) => s.clearInterference);
+  const captureNamedPosition = useCadStore((s) => s.captureNamedPosition);
+  const applyNamedPosition = useCadStore((s) => s.applyNamedPosition);
+  const deleteNamedPosition = useCadStore((s) => s.deleteNamedPosition);
+  const setMotionStudy = useCadStore((s) => s.setMotionStudy);
+  const deleteAssemblyMirror = useCadStore((s) => s.deleteAssemblyMirror);
+  const addAssemblyFeature = useCadStore((s) => s.addAssemblyFeature);
+  const deleteAssemblyFeature = useCadStore((s) => s.deleteAssemblyFeature);
+  const addAssemblyConfiguration = useCadStore((s) => s.addAssemblyConfiguration);
+  const applyAssemblyConfiguration = useCadStore(
+    (s) => s.applyAssemblyConfiguration,
+  );
 
   const selectedInstance =
     selection?.kind === 'instance' || selection?.kind === 'face'
@@ -919,6 +936,141 @@ export function AssemblyPropertiesPanel() {
             </label>
           </div>
         )}
+
+        {/* Named Positions & Motion Study Timeline */}
+        <div className="h-px bg-[#2a303c]" />
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Named Positions & Motion
+            </span>
+            <button
+              type="button"
+              onClick={() => captureNamedPosition()}
+              className="rounded border border-sky-500/40 bg-sky-600/20 px-1.5 py-0.5 text-[10px] text-sky-200 hover:bg-sky-600/35 cursor-pointer"
+            >
+              + Save Pos
+            </button>
+          </div>
+          {namedPositions.length > 0 && (
+            <div className="space-y-1">
+              {namedPositions.map((np) => (
+                <div
+                  key={np.id}
+                  className="flex items-center justify-between rounded border border-[#2a303c] bg-[#0f1115] px-2 py-1 text-[10px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => applyNamedPosition(np.id)}
+                    className="text-left text-slate-200 hover:text-white cursor-pointer"
+                  >
+                    {np.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteNamedPosition(np.id)}
+                    className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {namedPositions.length >= 2 && (
+            <div className="space-y-1 rounded border border-[#2a303c] bg-[#0f1115] p-2">
+              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <span>Motion Study ({Math.round(motionStudy.t * 100)}%)</span>
+                <button
+                  type="button"
+                  onClick={() => setMotionStudy({ playing: !motionStudy.playing })}
+                  className="rounded bg-emerald-600/25 px-1.5 py-0.5 text-emerald-200 cursor-pointer"
+                >
+                  {motionStudy.playing ? 'Pause' : 'Play'}
+                </button>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={motionStudy.t}
+                onChange={(e) => setMotionStudy({ t: parseFloat(e.target.value) })}
+                className="h-1 w-full cursor-pointer accent-emerald-500"
+              />
+            </div>
+          )}
+        </section>
+
+        {/* Mirrors, Assembly Features & Configurations */}
+        <div className="h-px bg-[#2a303c]" />
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Assembly Configs & Features
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => addAssemblyFeature('hole')}
+                className="rounded border border-[#2a303c] bg-[#15181e] px-1.5 py-0.5 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+              >
+                +Hole
+              </button>
+              <button
+                type="button"
+                onClick={() => addAssemblyConfiguration()}
+                className="rounded border border-[#2a303c] bg-[#15181e] px-1.5 py-0.5 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+              >
+                +Config
+              </button>
+            </div>
+          </div>
+          {configurations.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => applyAssemblyConfiguration(c.id)}
+              className={`block w-full rounded border px-2 py-1 text-left text-[10px] cursor-pointer ${
+                activeCfgId === c.id
+                  ? 'border-sky-500/50 bg-sky-600/20 text-sky-200'
+                  : 'border-[#2a303c] bg-[#0f1115] text-slate-300 hover:text-white'
+              }`}
+            >
+              {c.name}
+            </button>
+          ))}
+          {mirrors.map((m) => (
+            <div
+              key={m.id}
+              className="flex items-center justify-between rounded border border-[#2a303c] bg-[#0f1115] px-2 py-1 text-[10px] text-purple-200"
+            >
+              <span>{m.name}</span>
+              <button
+                type="button"
+                onClick={() => deleteAssemblyMirror(m.id)}
+                className="text-slate-500 hover:text-rose-400 cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          {assemblyFeatures.map((af) => (
+            <div
+              key={af.id}
+              className="flex items-center justify-between rounded border border-[#2a303c] bg-[#0f1115] px-2 py-1 text-[10px] text-rose-200"
+            >
+              <span>{af.name} (R{af.radius})</span>
+              <button
+                type="button"
+                onClick={() => deleteAssemblyFeature(af.id)}
+                className="text-slate-500 hover:text-rose-400 cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </section>
 
         {/* B-Rep Interference Detection */}
         <div className="h-px bg-[#2a303c]" />

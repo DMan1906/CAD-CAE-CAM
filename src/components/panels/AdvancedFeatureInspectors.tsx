@@ -3,16 +3,24 @@ import { useCadStore } from '../../store/useCadStore';
 import type {
   Curve3DFeature,
   CustomScriptFeature,
+  DecalFeature,
+  DeleteFaceFeature,
+  DerivedFeature,
+  FaceBlendFeature,
   FillPatternFeature,
   FrameFeature,
   FrameProfileKind,
   MateConnectorFeature,
+  ModifyFilletFeature,
   QueryVariableFeature,
+  ReplaceFaceFeature,
   SheetMetalEdgeId,
   SheetMetalFeature,
   SketchFeature,
   SpurGearFeature,
   SurfaceFeature,
+  TagProfileFeature,
+  WrapFeature,
 } from '../../types/cad';
 
 export function SurfaceInspector({ feature }: { feature: SurfaceFeature }) {
@@ -39,7 +47,17 @@ export function SurfaceInspector({ feature }: { feature: SurfaceFeature }) {
         <span>Surface Modeling ({feature.mode})</span>
       </div>
       <div className="grid grid-cols-3 gap-1 rounded border border-[#2a303c] bg-[#0f1115] p-0.5">
-        {(['offset', 'ruled', 'fill'] as const).map((m) => (
+        {(
+          [
+            'offset',
+            'ruled',
+            'fill',
+            'boundary',
+            'move-boundary',
+            'mutual-trim',
+            'constrained',
+          ] as const
+        ).map((m) => (
           <button
             key={m}
             type="button"
@@ -135,6 +153,14 @@ export function Curve3DInspector({ feature }: { feature: Curve3DFeature }) {
             { id: 'fit-spline', label: 'Fit' },
             { id: 'bridging', label: 'Bridge' },
             { id: 'routing', label: 'Route' },
+            { id: 'projected', label: 'Proj' },
+            { id: 'composite', label: 'Comp' },
+            { id: 'intersection', label: 'Int' },
+            { id: 'trim', label: 'Trim' },
+            { id: 'offset', label: 'Off' },
+            { id: 'isocline', label: 'Isocl' },
+            { id: 'isoparametric', label: 'IsoUV' },
+            { id: 'edit-curve', label: 'Edit' },
           ] as const
         ).map((m) => (
           <button
@@ -543,6 +569,48 @@ export function SheetMetalInspector({
           className="h-3.5 w-3.5 rounded accent-cyan-500 cursor-pointer"
         />
       </label>
+      <div className="space-y-1">
+        <div className="text-[10px] uppercase tracking-wider text-slate-500">
+          Sheet Metal / Flex PCB Op
+        </div>
+        <div className="grid grid-cols-3 gap-1">
+          {(
+            [
+              'standard',
+              'bend',
+              'jog',
+              'form',
+              'sm-loft',
+              'make-joint',
+              'corner',
+              'bend-relief',
+              'flex-pcb',
+            ] as const
+          ).map((sm) => (
+            <button
+              key={sm}
+              type="button"
+              onClick={() => updateFeature(feature.id, { subMode: sm })}
+              className={`rounded border py-0.5 text-[9px] font-medium cursor-pointer ${
+                (feature.subMode ?? 'standard') === sm
+                  ? 'border-cyan-400/60 bg-cyan-600/25 text-cyan-200'
+                  : 'border-[#2a303c] bg-[#0f1115] text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {sm}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
+          <span>Finish Sheet Metal / Flex PCB</span>
+          <input
+            type="checkbox"
+            checked={Boolean(feature.finished)}
+            onChange={(e) => updateFeature(feature.id, { finished: e.target.checked })}
+            className="accent-emerald-500"
+          />
+        </label>
+      </div>
       <div className="rounded border border-cyan-500/30 bg-[#0f1115] p-2 text-[10px] space-y-1 tabular-nums">
         <div className="flex justify-between">
           <span className="text-slate-400">Bend Allowance (BA)</span>
@@ -760,6 +828,198 @@ export function CustomScriptInspector({
           />
         </label>
       ))}
+    </div>
+  );
+}
+
+
+export function DirectEditFeatureInspector({
+  feature,
+}: {
+  feature:
+    | FaceBlendFeature
+    | WrapFeature
+    | DecalFeature
+    | ModifyFilletFeature
+    | DeleteFaceFeature
+    | ReplaceFaceFeature;
+}) {
+  const updateFeature = useCadStore((s) => s.updateFeature);
+  const snapshotForUndo = useCadStore((s) => s.snapshotForUndo);
+
+  return (
+    <div className="space-y-2.5">
+      <div className="rounded border border-cyan-500/30 bg-cyan-600/10 p-2 text-[11px] font-medium text-cyan-200">
+        Direct / Detailing Feature ({feature.type})
+      </div>
+      {feature.type === 'face-blend' && (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Blend Radius (mm)</span>
+          <input
+            type="number"
+            min={0.2}
+            step={0.5}
+            value={feature.radius}
+            onFocus={snapshotForUndo}
+            onChange={(e) =>
+              updateFeature(feature.id, { radius: Math.max(0.2, parseFloat(e.target.value) || 0.2) }, { recordHistory: false })
+            }
+            className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+          />
+        </label>
+      )}
+      {feature.type === 'wrap' && (
+        <>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Cylinder Radius (mm)</span>
+            <input
+              type="number"
+              min={5}
+              step={1}
+              value={feature.cylinderRadius}
+              onFocus={snapshotForUndo}
+              onChange={(e) =>
+                updateFeature(feature.id, { cylinderRadius: Math.max(5, parseFloat(e.target.value) || 5) }, { recordHistory: false })
+              }
+              className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Thickness (mm)</span>
+            <input
+              type="number"
+              min={0.4}
+              step={0.5}
+              value={feature.thickness}
+              onFocus={snapshotForUndo}
+              onChange={(e) =>
+                updateFeature(feature.id, { thickness: Math.max(0.4, parseFloat(e.target.value) || 0.4) }, { recordHistory: false })
+              }
+              className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+        </>
+      )}
+      {feature.type === 'decal' && (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Decal Label</span>
+          <input
+            type="text"
+            value={feature.label}
+            onChange={(e) => updateFeature(feature.id, { label: e.target.value })}
+            className="w-28 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-[11px] text-slate-100"
+          />
+        </label>
+      )}
+      {feature.type === 'modify-fillet' && (
+        <>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>New Radius (mm)</span>
+            <input
+              type="number"
+              min={0.2}
+              step={0.5}
+              value={feature.newRadius}
+              onFocus={snapshotForUndo}
+              onChange={(e) =>
+                updateFeature(feature.id, { newRadius: Math.max(0.2, parseFloat(e.target.value) || 0.2) }, { recordHistory: false })
+              }
+              className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Replace with Chamfer</span>
+            <input
+              type="checkbox"
+              checked={Boolean(feature.removeFillet)}
+              onChange={(e) => updateFeature(feature.id, { removeFillet: e.target.checked })}
+              className="accent-cyan-500"
+            />
+          </label>
+        </>
+      )}
+      {feature.type === 'delete-face' && (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Heal Surrounding Faces</span>
+          <input
+            type="checkbox"
+            checked={feature.heal}
+            onChange={(e) => updateFeature(feature.id, { heal: e.target.checked })}
+            className="accent-cyan-500"
+          />
+        </label>
+      )}
+      {feature.type === 'replace-face' && (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Replacement Offset (mm)</span>
+          <input
+            type="number"
+            step={1}
+            value={feature.offsetMm}
+            onFocus={snapshotForUndo}
+            onChange={(e) =>
+              updateFeature(feature.id, { offsetMm: parseFloat(e.target.value) || 0 }, { recordHistory: false })
+            }
+            className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
+
+export function DerivedAndTagInspector({
+  feature,
+}: {
+  feature: DerivedFeature | TagProfileFeature;
+}) {
+  const updateFeature = useCadStore((s) => s.updateFeature);
+  return (
+    <div className="space-y-2.5">
+      <div className="rounded border border-indigo-500/30 bg-indigo-600/10 p-2 text-[11px] font-medium text-indigo-200">
+        {feature.type === 'derived' ? 'Derived Part' : 'Tag Structural Profile'}
+      </div>
+      {feature.type === 'derived' ? (
+        <>
+          <select
+            value={feature.sourcePartId}
+            onChange={(e) =>
+              updateFeature(feature.id, {
+                sourcePartId: e.target.value as DerivedFeature['sourcePartId'],
+              })
+            }
+            className="h-7 w-full rounded border border-[#2a303c] bg-[#0f1115] px-2 text-[11px] text-slate-200"
+          >
+            <option value="lib-shaft">Stepped Shaft</option>
+            <option value="lib-plate">Cover Plate</option>
+            <option value="lib-spacer">Spacer Ring</option>
+          </select>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Scale</span>
+            <input
+              type="number"
+              min={0.2}
+              step={0.1}
+              value={feature.scale}
+              onChange={(e) =>
+                updateFeature(feature.id, { scale: Math.max(0.2, parseFloat(e.target.value) || 1) })
+              }
+              className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+        </>
+      ) : (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Profile Standard</span>
+          <input
+            type="text"
+            value={feature.profileName}
+            onChange={(e) => updateFeature(feature.id, { profileName: e.target.value })}
+            className="w-28 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-[11px] text-slate-100"
+          />
+        </label>
+      )}
     </div>
   );
 }

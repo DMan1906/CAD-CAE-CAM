@@ -4,13 +4,18 @@ import {
   computeGroupRelativeTransforms,
   expandAssemblyPatterns,
   IDENTITY_MATRIX4,
+  interpolateNamedPositions,
   solveAssemblyMates,
 } from '../assembly/mateSolver';
 import {
   getMateTypeMeta,
+  type AssemblyConfiguration,
+  type AssemblyCutFeature,
   type AssemblyDocument,
   type AssemblyGroup,
   type AssemblyMeshesMap,
+  type AssemblyMirror,
+  type AssemblyNamedPosition,
   type AssemblyPartId,
   type AssemblyPattern,
   type AssemblyRelation,
@@ -43,6 +48,7 @@ import type { SketchEntity2D as SolverEntity2D } from '../sketch/solver/types';
 import {
   applyCornerBetweenLines,
   extendSketchLine,
+  intersectBodyMeshWithSketchPlane,
   parseDxfToSketchEntities,
   projectBRepEdgesToSketch,
   splitSketchEntity,
@@ -67,13 +73,17 @@ import type {
   CurvePatternFeature,
   CutFeature,
   CylinderFeature,
+  DecalFeature,
+  DeleteFaceFeature,
   DeletePartFeature,
+  DerivedFeature,
   DisplayMode,
   DraftFeature,
   EncloseFeature,
   ExportFormat,
   ExternalThreadFeature,
   ExtrudeFeature,
+  FaceBlendFeature,
   FeatureNode,
   FilletFeature,
   FillPatternFeature,
@@ -91,11 +101,13 @@ import type {
   MeasurePick,
   MeasureToolState,
   MirrorFeature,
+  ModifyFilletFeature,
   MoveFaceFeature,
   OffsetPlaneFeature,
   OriginPlaneId,
   ProjectionMode,
   QueryVariableFeature,
+  ReplaceFaceFeature,
   RevolveFeature,
   RibFeature,
   SectionViewConfig,
@@ -106,6 +118,7 @@ import type {
   SketchDimension,
   SketchEntity,
   SketchFeature,
+  SketchImageOverlay,
   SketchPlaneFrame,
   SketchPlaneRef,
   SketchTool,
@@ -115,7 +128,9 @@ import type {
   StudioMode,
   SurfaceFeature,
   SweepFeature,
+  TagProfileFeature,
   ThickenFeature,
+  WrapFeature,
   TransformFeature,
   Curve3DFeature,
   CustomScriptFeature,
@@ -359,7 +374,15 @@ export type EditableFeaturePatch =
   | Partial<SheetMetalFeature>
   | Partial<SpurGearFeature>
   | Partial<FillPatternFeature>
-  | Partial<CustomScriptFeature>;
+  | Partial<CustomScriptFeature>
+  | Partial<FaceBlendFeature>
+  | Partial<WrapFeature>
+  | Partial<DecalFeature>
+  | Partial<ModifyFilletFeature>
+  | Partial<DeleteFaceFeature>
+  | Partial<ReplaceFaceFeature>
+  | Partial<DerivedFeature>
+  | Partial<TagProfileFeature>;
 
 export interface CadStoreState {
   studioMode: StudioMode;
@@ -386,6 +409,8 @@ export interface CadStoreState {
   selectedSketchEntityIds: string[];
   sketchGridSnap: boolean;
   sketchSnapSize: number;
+  showSketchConstraints: boolean;
+  showSketchExpressions: boolean;
   resolvedSketchFrames: Record<string, SketchPlaneFrame>;
   constructionPlanes: ConstructionPlaneInfo[];
 
@@ -397,6 +422,15 @@ export interface CadStoreState {
   assemblySelection: AssemblySelectionTarget;
   hoveredAssemblyFace: { instanceId: string; faceIndex: number } | null;
   mateCreator: MateCreationDraft;
+  assemblyTransformMode: 'none' | 'translate' | 'rotate';
+  inContextAssemblyPreview: boolean;
+  renderStudioPreset: 'cad-default' | 'studio-dark' | 'softbox-light' | 'blueprint-clay';
+  motionStudy: {
+    playing: boolean;
+    t: number;
+    startPosId: string | null;
+    endPosId: string | null;
+  };
   showBomPanel: boolean;
   interferencePairs: InterferencePair[];
   checkingInterference: boolean;
@@ -489,10 +523,29 @@ export interface CadStoreState {
   addAssemblyGroup: (instanceIds?: string[]) => void;
   deleteAssemblyGroup: (groupId: string) => void;
   toggleAssemblyGroupSuppressed: (groupId: string) => void;
-  addAssemblyPattern: (kind: 'linear' | 'circular', sourceInstanceId?: string) => void;
+  addAssemblyPattern: (
+    kind: 'linear' | 'circular' | 'curve' | 'fill',
+    sourceInstanceId?: string,
+  ) => void;
   updateAssemblyPattern: (patternId: string, patch: Partial<AssemblyPattern>) => void;
   deleteAssemblyPattern: (patternId: string) => void;
   toggleAssemblyPatternSuppressed: (patternId: string) => void;
+  addAssemblyMirror: (plane?: 'XY' | 'XZ' | 'YZ', offsetMm?: number) => void;
+  deleteAssemblyMirror: (mirrorId: string) => void;
+  captureNamedPosition: (name?: string) => string;
+  applyNamedPosition: (posId: string) => void;
+  deleteNamedPosition: (posId: string) => void;
+  setMotionStudy: (patch: { playing?: boolean; t?: number; startPosId?: string | null; endPosId?: string | null }) => void;
+  stepMotionStudy: (dtSec: number) => void;
+  setAssemblyTransformMode: (mode: 'none' | 'translate' | 'rotate') => void;
+  toggleInContextAssemblyPreview: () => void;
+  setRenderStudioPreset: (
+    preset: 'cad-default' | 'studio-dark' | 'softbox-light' | 'blueprint-clay',
+  ) => void;
+  addAssemblyFeature: (kind?: 'hole' | 'cut') => void;
+  deleteAssemblyFeature: (featureId: string) => void;
+  addAssemblyConfiguration: (name?: string) => string;
+  applyAssemblyConfiguration: (configId: string) => void;
   toggleExplodeView: () => void;
   setExplodeConfig: (patch: Partial<ExplodeConfig>) => void;
   toggleBomPanel: () => void;
@@ -555,8 +608,16 @@ export interface CadStoreState {
   addCurvePattern: () => void;
   addDeletePart: () => void;
   addCompositePart: () => void;
-  addSurface: (mode?: 'offset' | 'ruled' | 'fill') => void;
-  addCurve3D: (mode?: 'fit-spline' | 'bridging' | 'routing') => void;
+  addSurface: (mode?: SurfaceFeature['mode']) => void;
+  addFaceBlend: () => void;
+  addWrap: () => void;
+  addDecal: () => void;
+  addModifyFillet: () => void;
+  addDeleteFace: () => void;
+  addReplaceFace: () => void;
+  addCurve3D: (mode?: Curve3DFeature['mode']) => void;
+  addDerived: () => void;
+  addTagProfile: () => void;
   addMateConnector: () => void;
   addQueryVariable: () => void;
   addFrame: () => void;
@@ -585,6 +646,8 @@ export interface CadStoreState {
   setSelectedSketchEntityId: (entityId: string | null) => void;
   toggleSketchEntitySelection: (entityId: string | null, additive: boolean) => void;
   toggleSketchGridSnap: () => void;
+  toggleShowSketchConstraints: () => void;
+  toggleShowSketchExpressions: () => void;
   addSketchEntity: (sketchId: string, entity: SketchEntity) => void;
   updateSketchEntity: (
     sketchId: string,
@@ -618,10 +681,22 @@ export interface CadStoreState {
     rotDeg: number,
   ) => void;
   useBodyEdgesInSketch: (sketchId: string) => number;
+  intersectBodyIntoSketch: (sketchId: string) => number;
+  addSketchImageOverlay: (sketchId: string, overlay: SketchImageOverlay) => void;
+  deleteSketchImageOverlay: (sketchId: string, imageId: string) => void;
   importDxfIntoSketch: (sketchId: string, dxfText: string) => number;
   runAdvancedSketchConstraint: (
     sketchId: string,
-    type: 'concentric' | 'tangent' | 'midpoint' | 'normal' | 'symmetric' | 'fix',
+    type:
+      | 'concentric'
+      | 'tangent'
+      | 'midpoint'
+      | 'normal'
+      | 'symmetric'
+      | 'fix'
+      | 'pierce'
+      | 'curvature'
+      | 'equal_curvature',
     entityIds: string[],
   ) => Promise<void>;
   runMultiSketchConstraint: (
@@ -899,6 +974,8 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
   selectedSketchEntityIds: [],
   sketchGridSnap: true,
   sketchSnapSize: 2.5,
+  showSketchConstraints: true,
+  showSketchExpressions: true,
   resolvedSketchFrames: {},
   constructionPlanes: [],
 
@@ -912,6 +989,10 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
   assemblySelection: { kind: 'instance', instanceId: 'inst-base-1' },
   hoveredAssemblyFace: null,
   mateCreator: INITIAL_MATE_CREATOR,
+  assemblyTransformMode: 'none',
+  inContextAssemblyPreview: false,
+  renderStudioPreset: 'cad-default',
+  motionStudy: { playing: false, t: 0, startPosId: null, endPosId: null },
   showBomPanel: false,
   interferencePairs: [],
   checkingInterference: false,
@@ -1612,15 +1693,27 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
           ? state.assemblySelection.instanceId
           : active[active.length - 1].id);
       const count = state.assembly.patterns.length + 1;
+      const patLabel =
+        kind === 'linear'
+          ? 'Linear'
+          : kind === 'circular'
+            ? 'Circular'
+            : kind === 'curve'
+              ? 'Curve'
+              : 'Fill';
       const pattern: AssemblyPattern = {
         id: createId('apat'),
-        name: `${kind === 'linear' ? 'Linear' : 'Circular'} Pat ${count}`,
+        name: `${patLabel} Pat ${count}`,
         kind,
         sourceInstanceId,
-        count: kind === 'linear' ? 3 : 4,
+        count: kind === 'linear' || kind === 'curve' ? 3 : 4,
         spacingMm: 45,
         axis: kind === 'linear' ? 'X' : 'Z',
         totalAngleDeg: 360,
+        curveRadiusMm: 65,
+        fillRows: 2,
+        fillCols: 2,
+        fillSpacingY: 40,
         suppressed: false,
       };
       return {
@@ -1664,6 +1757,261 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
         ),
       },
     })),
+
+  addAssemblyMirror: (plane = 'YZ', offsetMm = 0) =>
+    set((state) => {
+      const active = state.assembly.instances.filter((i) => !i.suppressed);
+      if (active.length === 0) return state;
+      const sourceInstanceId =
+        state.assemblySelection?.kind === 'instance' ||
+        state.assemblySelection?.kind === 'face'
+          ? state.assemblySelection.instanceId
+          : active[active.length - 1].id;
+      const count = (state.assembly.mirrors ?? []).length + 1;
+      const mir: AssemblyMirror = {
+        id: createId('amir'),
+        name: `Mirror ${count} (${plane})`,
+        sourceInstanceId,
+        plane,
+        offsetMm,
+        suppressed: false,
+      };
+      return {
+        assembly: {
+          ...state.assembly,
+          mirrors: [...(state.assembly.mirrors ?? []), mir],
+        },
+      };
+    }),
+
+  deleteAssemblyMirror: (mirrorId) =>
+    set((state) => ({
+      assembly: {
+        ...state.assembly,
+        mirrors: (state.assembly.mirrors ?? []).filter((m) => m.id !== mirrorId),
+      },
+    })),
+
+  captureNamedPosition: (name) => {
+    const id = createId('npos');
+    set((state) => {
+      const mateValues: AssemblyNamedPosition['mateValues'] = {};
+      for (const m of state.assembly.mates) {
+        mateValues[m.id] = {
+          angleDeg: m.angleDeg,
+          travelMm: m.travelMm,
+          offsetMm: m.offsetMm,
+        };
+      }
+      const instanceTransforms: Record<string, Matrix4Tuple> = {};
+      for (const inst of state.assembly.instances) {
+        instanceTransforms[inst.id] =
+          state.solvedAssemblyTransforms[inst.id] ?? inst.transform;
+      }
+      const count = (state.assembly.namedPositions ?? []).length + 1;
+      const pos: AssemblyNamedPosition = {
+        id,
+        name: name?.trim() || `Position ${count}`,
+        mateValues,
+        instanceTransforms,
+      };
+      return {
+        assembly: {
+          ...state.assembly,
+          namedPositions: [...(state.assembly.namedPositions ?? []), pos],
+        },
+      };
+    });
+    return id;
+  },
+
+  applyNamedPosition: (posId) =>
+    set((state) => {
+      const pos = (state.assembly.namedPositions ?? []).find(
+        (p) => p.id === posId,
+      );
+      if (!pos) return state;
+      const nextMates = state.assembly.mates.map((m) => {
+        const mv = pos.mateValues[m.id];
+        return mv ? { ...m, ...mv } : m;
+      });
+      const nextInstances = state.assembly.instances.map((i) => ({
+        ...i,
+        transform: pos.instanceTransforms[i.id] ?? i.transform,
+      }));
+      const nextAssembly: AssemblyDocument = {
+        ...state.assembly,
+        mates: nextMates,
+        instances: nextInstances,
+      };
+      const solved = solveAssemblyForState(
+        nextAssembly,
+        state.bodies,
+        state.libraryMeshes,
+      );
+      return {
+        assembly: nextAssembly,
+        solvedAssemblyTransforms: solved.transforms,
+        mateDiagnostics: solved.diagnostics,
+      };
+    }),
+
+  deleteNamedPosition: (posId) =>
+    set((state) => ({
+      assembly: {
+        ...state.assembly,
+        namedPositions: (state.assembly.namedPositions ?? []).filter(
+          (p) => p.id !== posId,
+        ),
+      },
+    })),
+
+  setMotionStudy: (patch) =>
+    set((state) => {
+      const nextStudy = { ...state.motionStudy, ...patch };
+      const list = state.assembly.namedPositions ?? [];
+      if (patch.t !== undefined && list.length >= 2) {
+        const pA =
+          list.find((p) => p.id === nextStudy.startPosId) ?? list[0];
+        const pB =
+          list.find((p) => p.id === nextStudy.endPosId) ?? list[list.length - 1];
+        const interp = interpolateNamedPositions(pA, pB, nextStudy.t);
+        const nextMates = state.assembly.mates.map((m) => {
+          const mv = interp.mateValues[m.id];
+          return mv ? { ...m, ...mv } : m;
+        });
+        const nextAssembly: AssemblyDocument = {
+          ...state.assembly,
+          mates: nextMates,
+        };
+        const solved = solveAssemblyForState(
+          nextAssembly,
+          state.bodies,
+          state.libraryMeshes,
+        );
+        return {
+          motionStudy: nextStudy,
+          assembly: nextAssembly,
+          solvedAssemblyTransforms: solved.transforms,
+          mateDiagnostics: solved.diagnostics,
+        };
+      }
+      return { motionStudy: nextStudy };
+    }),
+
+  stepMotionStudy: (dtSec) => {
+    const st = get().motionStudy;
+    if (!st.playing) return;
+    const nextT = (st.t + dtSec * 0.4) % 1;
+    get().setMotionStudy({ t: nextT });
+  },
+
+  setAssemblyTransformMode: (assemblyTransformMode) =>
+    set({ assemblyTransformMode }),
+
+  setRenderStudioPreset: (renderStudioPreset) => set({ renderStudioPreset }),
+
+  toggleInContextAssemblyPreview: () =>
+    set((state) => ({
+      inContextAssemblyPreview: !state.inContextAssemblyPreview,
+      studioMode: !state.inContextAssemblyPreview ? 'part' : state.studioMode,
+    })),
+
+  addAssemblyFeature: (kind = 'hole') =>
+    set((state) => {
+      const target =
+        state.assemblySelection?.kind === 'instance' ||
+        state.assemblySelection?.kind === 'face'
+          ? state.assemblySelection.instanceId
+          : state.assembly.instances[0]?.id;
+      if (!target) return state;
+      const count = (state.assembly.assemblyFeatures ?? []).length + 1;
+      const feat: AssemblyCutFeature = {
+        id: createId('af'),
+        name: `Asm ${kind === 'hole' ? 'Hole' : 'Cut'} ${count}`,
+        kind,
+        targetInstanceId: target,
+        radius: 5,
+        depth: 18,
+        position: [0, 0, 0],
+        axis: 'Z',
+        suppressed: false,
+      };
+      return {
+        assembly: {
+          ...state.assembly,
+          assemblyFeatures: [
+            ...(state.assembly.assemblyFeatures ?? []),
+            feat,
+          ],
+        },
+      };
+    }),
+
+  deleteAssemblyFeature: (featureId) =>
+    set((state) => ({
+      assembly: {
+        ...state.assembly,
+        assemblyFeatures: (state.assembly.assemblyFeatures ?? []).filter(
+          (f) => f.id !== featureId,
+        ),
+      },
+    })),
+
+  addAssemblyConfiguration: (name) => {
+    const id = createId('acfg');
+    set((state) => {
+      const overrides: AssemblyConfiguration['overrides'] = {};
+      for (const m of state.assembly.mates) {
+        overrides[m.id] = {
+          suppressed: m.suppressed,
+          offsetMm: m.offsetMm,
+          angleDeg: m.angleDeg,
+        };
+      }
+      const count = (state.assembly.configurations ?? []).length + 1;
+      const cfg: AssemblyConfiguration = {
+        id,
+        name: name?.trim() || `Asm Config ${count}`,
+        overrides,
+      };
+      return {
+        assembly: {
+          ...state.assembly,
+          configurations: [...(state.assembly.configurations ?? []), cfg],
+          activeConfigurationId: id,
+        },
+      };
+    });
+    return id;
+  },
+
+  applyAssemblyConfiguration: (configId) =>
+    set((state) => {
+      const cfg = (state.assembly.configurations ?? []).find(
+        (c) => c.id === configId,
+      );
+      if (!cfg) return state;
+      const nextMates = state.assembly.mates.map((m) => {
+        const ov = cfg.overrides[m.id];
+        return ov ? { ...m, ...ov } : m;
+      });
+      const nextAssembly: AssemblyDocument = {
+        ...state.assembly,
+        mates: nextMates,
+        activeConfigurationId: configId,
+      };
+      const solved = solveAssemblyForState(
+        nextAssembly,
+        state.bodies,
+        state.libraryMeshes,
+      );
+      return {
+        assembly: nextAssembly,
+        solvedAssemblyTransforms: solved.transforms,
+        mateDiagnostics: solved.diagnostics,
+      };
+    }),
 
   toggleExplodeView: () =>
     set((state) => ({
@@ -2427,6 +2775,12 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
   toggleSketchGridSnap: () =>
     set((state) => ({ sketchGridSnap: !state.sketchGridSnap })),
 
+  toggleShowSketchConstraints: () =>
+    set((state) => ({ showSketchConstraints: !state.showSketchConstraints })),
+
+  toggleShowSketchExpressions: () =>
+    set((state) => ({ showSketchExpressions: !state.showSketchExpressions })),
+
   addSketchEntity: (sketchId, entity) =>
     set((state) => {
       const nextFeatures = state.history.present.features.map((feat) => {
@@ -2626,6 +2980,51 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
     return projected.length;
   },
 
+  intersectBodyIntoSketch: (sketchId) => {
+    const frame = get().resolvedSketchFrames[sketchId];
+    const body = get().bodies[0];
+    if (!frame || !body) return 0;
+    const intersected = intersectBodyMeshWithSketchPlane(
+      frame,
+      body.faces.vertices,
+      body.faces.triangles,
+    );
+    if (intersected.length === 0) return 0;
+    replaceSketchEntities(set, get, sketchId, (ents) => [
+      ...ents,
+      ...intersected,
+    ]);
+    return intersected.length;
+  },
+
+  addSketchImageOverlay: (sketchId, overlay) =>
+    set((state) => {
+      const nextFeatures = state.history.present.features.map((feat) =>
+        feat.id === sketchId && feat.type === 'sketch'
+          ? {
+              ...feat,
+              referenceImages: [...(feat.referenceImages ?? []), overlay],
+            }
+          : feat,
+      );
+      return { history: pushFeaturesHistory(state.history, nextFeatures) };
+    }),
+
+  deleteSketchImageOverlay: (sketchId, imageId) =>
+    set((state) => {
+      const nextFeatures = state.history.present.features.map((feat) =>
+        feat.id === sketchId && feat.type === 'sketch'
+          ? {
+              ...feat,
+              referenceImages: (feat.referenceImages ?? []).filter(
+                (img) => img.id !== imageId,
+              ),
+            }
+          : feat,
+      );
+      return { history: pushFeaturesHistory(state.history, nextFeatures) };
+    }),
+
   importDxfIntoSketch: (sketchId, dxfText) => {
     const parsed = parseDxfToSketchEntities(dxfText);
     if (parsed.length === 0) return 0;
@@ -2648,8 +3047,12 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
       const sid = `s${i}`;
       idMap[sid] = e.id;
       roleIds.push(sid);
-      // later entities are the ones allowed to move (first stays reference)
-      const fixed = i === 0 && type !== 'fix';
+      const fixed =
+        type === 'fix'
+          ? false
+          : type === 'pierce' || type === 'equal_curvature'
+            ? i > 0
+            : i === 0;
       if (e.kind === 'point') pushPt(sid, e.x, e.y, fixed);
       else if (e.kind === 'line') {
         pushPt(`${sid}a`, e.x1, e.y1, fixed);
@@ -2662,7 +3065,6 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
     });
     const lastIsAxis = type === 'symmetric';
     if (lastIsAxis) {
-      // axis line must stay fixed
       for (const se of solverEnts) {
         if (se.kind === 'point' && se.id.startsWith(`s${ents.length - 1}`)) se.fixed = true;
       }
@@ -2672,18 +3074,45 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
         if (se.kind === 'point' && se.id.startsWith('s1')) se.fixed = true;
       }
     }
+    const constraintValue =
+      type === 'curvature' && ents[0]?.kind === 'circle'
+        ? 1 / Math.max(1, ents[0].radius)
+        : undefined;
     const res = await newtonSketchSolver.solve(solverEnts, [
-      { id: 'k', type, entityIds: roleIds },
+      { id: 'k', type, entityIds: roleIds, value: constraintValue },
     ]);
-    replaceSketchEntities(set, get, sketchId, (all) =>
-      all.map((orig) => {
+    const CONSTRAINT_BADGES: Record<string, string> = {
+      concentric: '◎',
+      tangent: 'T',
+      midpoint: 'M',
+      normal: '⊥n',
+      symmetric: 'Sym',
+      fix: 'Fix',
+      pierce: 'Pr',
+      curvature: 'κ',
+      equal_curvature: '=κ',
+    };
+    const nextApplied = {
+      id: createId('cst'),
+      type,
+      entityIds,
+      label: CONSTRAINT_BADGES[type] ?? type.slice(0, 3),
+    };
+    set((state) => {
+      const targetFeat = state.history.present.features.find(
+        (f) => f.id === sketchId,
+      );
+      if (!targetFeat || targetFeat.type !== 'sketch') return state;
+      const updatedEntities = targetFeat.entities.map((orig) => {
         const sid = Object.keys(idMap).find((k) => idMap[k] === orig.id);
         if (!sid) return orig;
         const pick = (id: string) => res.entities.find((e) => e.id === id);
         const r3 = (n: number) => Number(n.toFixed(3));
         if (orig.kind === 'point') {
           const p = pick(sid);
-          return p && p.kind === 'point' ? { ...orig, x: r3(p.x), y: r3(p.y) } : orig;
+          return p && p.kind === 'point'
+            ? { ...orig, x: r3(p.x), y: r3(p.y), fixed: type === 'fix' ? true : orig.fixed }
+            : orig;
         }
         if (orig.kind === 'line') {
           const a = pick(`${sid}a`);
@@ -2700,8 +3129,18 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
             : orig;
         }
         return orig;
-      }),
-    );
+      });
+      const nextFeatures = state.history.present.features.map((f) =>
+        f.id === sketchId && f.type === 'sketch'
+          ? {
+              ...f,
+              entities: updatedEntities,
+              appliedConstraints: [...(f.appliedConstraints ?? []), nextApplied],
+            }
+          : f,
+      );
+      return { history: pushFeaturesHistory(state.history, nextFeatures) };
+    });
   },
 
   runMultiSketchConstraint: async (sketchId, type, entityIds) => {
@@ -2961,6 +3400,25 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
       get().updateSketchEntity(sketchId, entityId, {
         x2: Number(solvedP2.x.toFixed(3)),
         y2: Number(solvedP2.y.toFixed(3)),
+      });
+      set((state) => {
+        const nextFeatures = state.history.present.features.map((f) =>
+          f.id === sketchId && f.type === 'sketch'
+            ? {
+                ...f,
+                appliedConstraints: [
+                  ...(f.appliedConstraints ?? []),
+                  {
+                    id: createId('cst'),
+                    type,
+                    entityIds: [entityId],
+                    label: type === 'horizontal' ? 'H' : 'V',
+                  },
+                ],
+              }
+            : f,
+        );
+        return { history: { ...state.history, present: { ...state.history.present, features: nextFeatures } } };
       });
     }
   },
@@ -3688,19 +4146,20 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
       const faceSel = state.selection?.kind === 'face' ? state.selection : null;
       const feat: SurfaceFeature = {
         id: createId('surface'),
-        name: `${mode === 'offset' ? 'Offset' : mode === 'ruled' ? 'Ruled' : 'Fill'} Surface ${count}`,
+        name: `${mode.charAt(0).toUpperCase() + mode.slice(1)} Surface ${count}`,
         type: 'surface',
         mode,
         targetBodyId: faceSel?.bodyId ?? state.bodies[0]?.id,
         faceIndices: faceSel ? [faceSel.faceIndex] : [0],
         sketchIds:
-          mode === 'ruled'
+          mode === 'ruled' || mode === 'boundary'
             ? sketches.slice(-2).map((s) => s.id)
             : sketches.length > 0
               ? [sketches[sketches.length - 1].id]
               : [],
         offsetMm: 5,
         thicknessMm: 0.4,
+        extensionMm: 6,
         color: '#38bdf8',
         suppressed: false,
       };
@@ -3738,11 +4197,17 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
               ];
       const feat: Curve3DFeature = {
         id: createId('curve3d'),
-        name: `${mode === 'fit-spline' ? '3D Spline' : mode === 'bridging' ? 'Bridging Curve' : 'Routing Curve'} ${count}`,
+        name: `3D ${mode} ${count}`,
         type: 'curve-3d',
         mode,
         points,
         pipeRadius: 1.5,
+        offsetMm: 5,
+        tStart: 0.15,
+        tEnd: 0.85,
+        draftAngleDeg: 30,
+        uvParam: 0.25,
+        cylinderRadius: 18,
         color: '#f472b6',
         suppressed: false,
       };
@@ -3982,6 +4447,154 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
         ...appendFeatureWithRollback(state, feat),
         selection: { kind: 'feature', featureId: feat.id },
       };
+    }),
+
+  addFaceBlend: () =>
+    set((state) => {
+      if (state.bodies.length === 0) return state;
+      const bodyId = state.selection?.kind === 'face' ? state.selection.bodyId : state.bodies[0].id;
+      const faceIdx = state.selection?.kind === 'face' ? state.selection.faceIndex : 0;
+      const count = state.history.present.features.filter((f) => f.type === 'face-blend').length + 1;
+      const feat: FaceBlendFeature = {
+        id: createId('fblend'),
+        name: `Face Blend ${count}`,
+        type: 'face-blend',
+        targetBodyId: bodyId,
+        faceIndicesA: [faceIdx],
+        faceIndicesB: [],
+        radius: 2,
+        suppressed: false,
+      };
+      return { ...appendFeatureWithRollback(state, feat), selection: { kind: 'feature', featureId: feat.id } };
+    }),
+
+  addWrap: () =>
+    set((state) => {
+      const sketches = state.history.present.features.filter((f): f is SketchFeature => f.type === 'sketch' && !f.suppressed);
+      if (sketches.length === 0) return state;
+      const count = state.history.present.features.filter((f) => f.type === 'wrap').length + 1;
+      const feat: WrapFeature = {
+        id: createId('wrap'),
+        name: `Wrap ${count}`,
+        type: 'wrap',
+        sketchId: sketches[sketches.length - 1].id,
+        targetBodyId: state.bodies[0]?.id ?? '',
+        cylinderRadius: 18,
+        thickness: 2.5,
+        operation: state.bodies.length > 0 ? 'union' : 'new',
+        suppressed: false,
+      };
+      return { ...appendFeatureWithRollback(state, feat), selection: { kind: 'feature', featureId: feat.id } };
+    }),
+
+  addDecal: () =>
+    set((state) => {
+      if (state.bodies.length === 0) return state;
+      const bodyId = state.selection?.kind === 'face' ? state.selection.bodyId : state.bodies[0].id;
+      const faceIdx = state.selection?.kind === 'face' ? state.selection.faceIndex : 0;
+      const count = state.history.present.features.filter((f) => f.type === 'decal').length + 1;
+      const feat: DecalFeature = {
+        id: createId('decal'),
+        name: `Decal ${count}`,
+        type: 'decal',
+        targetBodyId: bodyId,
+        faceIndex: faceIdx,
+        label: `PART-${count}`,
+        width: 24,
+        height: 12,
+        rotationDeg: 0,
+        suppressed: false,
+      };
+      return { ...appendFeatureWithRollback(state, feat), selection: { kind: 'feature', featureId: feat.id } };
+    }),
+
+  addModifyFillet: () =>
+    set((state) => {
+      if (state.bodies.length === 0) return state;
+      const edgeSel = state.selection?.kind === 'edges' ? state.selection : null;
+      const count = state.history.present.features.filter((f) => f.type === 'modify-fillet').length + 1;
+      const feat: ModifyFilletFeature = {
+        id: createId('mfillet'),
+        name: `Modify Fillet ${count}`,
+        type: 'modify-fillet',
+        targetBodyId: edgeSel?.bodyId ?? state.bodies[0].id,
+        edgeIndices: edgeSel?.edgeIndices ?? [],
+        newRadius: 2.5,
+        removeFillet: false,
+        suppressed: false,
+      };
+      return { ...appendFeatureWithRollback(state, feat), selection: { kind: 'feature', featureId: feat.id } };
+    }),
+
+  addDeleteFace: () =>
+    set((state) => {
+      if (state.bodies.length === 0) return state;
+      const faceSel = state.selection?.kind === 'face' ? state.selection : null;
+      const count = state.history.present.features.filter((f) => f.type === 'delete-face').length + 1;
+      const feat: DeleteFaceFeature = {
+        id: createId('dface'),
+        name: `Delete Face ${count}`,
+        type: 'delete-face',
+        targetBodyId: faceSel?.bodyId ?? state.bodies[0].id,
+        faceIndices: faceSel ? [faceSel.faceIndex] : [0],
+        heal: true,
+        suppressed: false,
+      };
+      return { ...appendFeatureWithRollback(state, feat), selection: { kind: 'feature', featureId: feat.id } };
+    }),
+
+  addReplaceFace: () =>
+    set((state) => {
+      if (state.bodies.length === 0) return state;
+      const faceSel = state.selection?.kind === 'face' ? state.selection : null;
+      const count = state.history.present.features.filter((f) => f.type === 'replace-face').length + 1;
+      const feat: ReplaceFaceFeature = {
+        id: createId('rface'),
+        name: `Replace Face ${count}`,
+        type: 'replace-face',
+        targetBodyId: faceSel?.bodyId ?? state.bodies[0].id,
+        faceIndex: faceSel?.faceIndex ?? 0,
+        planeId: 'XY',
+        offsetMm: 10,
+        suppressed: false,
+      };
+      return { ...appendFeatureWithRollback(state, feat), selection: { kind: 'feature', featureId: feat.id } };
+    }),
+
+  addDerived: () =>
+    set((state) => {
+      const count = state.history.present.features.filter((f) => f.type === 'derived').length + 1;
+      const feat: DerivedFeature = {
+        id: createId('derived'),
+        name: `Derived Part ${count}`,
+        type: 'derived',
+        sourcePartId: 'lib-shaft',
+        scale: 1,
+        offsetX: 40,
+        offsetY: 0,
+        offsetZ: 0,
+        operation: 'new',
+        suppressed: false,
+      };
+      return { ...appendFeatureWithRollback(state, feat), selection: { kind: 'feature', featureId: feat.id } };
+    }),
+
+  addTagProfile: () =>
+    set((state) => {
+      const sketches = state.history.present.features.filter((f): f is SketchFeature => f.type === 'sketch' && !f.suppressed);
+      if (sketches.length === 0) return state;
+      const count = state.history.present.features.filter((f) => f.type === 'tag-profile').length + 1;
+      const feat: TagProfileFeature = {
+        id: createId('tagp'),
+        name: `Tag Profile ${count}`,
+        type: 'tag-profile',
+        sketchId: sketches[sketches.length - 1].id,
+        standard: 'ISO 10799',
+        profileName: 'SHS 40x40x3',
+        material: 'S355 Steel',
+        suppressed: false,
+      };
+      return { ...appendFeatureWithRollback(state, feat), selection: { kind: 'feature', featureId: feat.id } };
     }),
 
   updateFeature: (id, patch, options = { recordHistory: true }) =>

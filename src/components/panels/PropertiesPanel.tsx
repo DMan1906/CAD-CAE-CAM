@@ -36,6 +36,8 @@ import { downloadSketchDXF } from '../../sketch/dxfExport';
 import {
   Curve3DInspector,
   CustomScriptInspector,
+  DerivedAndTagInspector,
+  DirectEditFeatureInspector,
   FillPatternInspector,
   FrameInspector,
   MateConnectorInspector,
@@ -718,6 +720,23 @@ export function PropertiesPanel() {
         {selectedFeature && selectedFeature.type === 'custom-script' && (
           <CustomScriptInspector feature={selectedFeature} />
         )}
+
+        {/* Direct Edit & Detailing Inspectors (Wave 15) */}
+        {selectedFeature &&
+          (selectedFeature.type === 'face-blend' ||
+            selectedFeature.type === 'wrap' ||
+            selectedFeature.type === 'decal' ||
+            selectedFeature.type === 'modify-fillet' ||
+            selectedFeature.type === 'delete-face' ||
+            selectedFeature.type === 'replace-face') && (
+            <DirectEditFeatureInspector feature={selectedFeature} />
+          )}
+
+        {selectedFeature &&
+          (selectedFeature.type === 'derived' ||
+            selectedFeature.type === 'tag-profile') && (
+            <DerivedAndTagInspector feature={selectedFeature} />
+          )}
 
         {/* Edge Selection Inspector */}
         {selection?.kind === 'edges' && selectedBody && (
@@ -1877,6 +1896,59 @@ function SelectedEntityEditor({
             step={0.5}
             onFocusSnapshot={onSnapshot}
             onChange={(ry) => onUpdate({ ry })}
+          />
+          <NumberField
+            label="Rotation"
+            value={entity.rotationDeg ?? 0}
+            min={-180}
+            max={180}
+            step={5}
+            unit="°"
+            onFocusSnapshot={onSnapshot}
+            onChange={(rotationDeg) => onUpdate({ rotationDeg })}
+          />
+        </div>
+      )}
+
+      {entity.kind === 'elliptical-arc' && (
+        <div className="space-y-2">
+          <NumberField
+            label="Major Radius (Rx)"
+            value={entity.rx}
+            min={0.5}
+            max={200}
+            step={0.5}
+            onFocusSnapshot={onSnapshot}
+            onChange={(rx) => onUpdate({ rx })}
+          />
+          <NumberField
+            label="Minor Radius (Ry)"
+            value={entity.ry}
+            min={0.5}
+            max={200}
+            step={0.5}
+            onFocusSnapshot={onSnapshot}
+            onChange={(ry) => onUpdate({ ry })}
+          />
+          <NumberField
+            label="Start Angle"
+            value={entity.startAngleDeg}
+            min={-360}
+            max={360}
+            step={5}
+            unit="°"
+            onFocusSnapshot={onSnapshot}
+            onChange={(startAngleDeg) => onUpdate({ startAngleDeg })}
+          />
+          <NumberField
+            label="End Angle"
+            value={entity.endAngleDeg}
+            min={-360}
+            max={360}
+            step={5}
+            unit="°"
+            onFocusSnapshot={onSnapshot}
+            onChange={(endAngleDeg) => onUpdate({ endAngleDeg })}
           />
           <NumberField
             label="Rotation"

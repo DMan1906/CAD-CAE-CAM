@@ -61,7 +61,10 @@ export type SketchConstraintType =
   | 'midpoint'
   | 'normal'
   | 'symmetric'
-  | 'fix';
+  | 'fix'
+  | 'pierce'
+  | 'curvature'
+  | 'equal_curvature';
 
 export interface SketchConstraint2D {
   id: SketchConstraintId;

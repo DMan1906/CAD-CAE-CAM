@@ -3,6 +3,8 @@ import type { AxisId, FaceInfo } from '../types/cad';
 import type {
   AssemblyGroup,
   AssemblyMeshesMap,
+  AssemblyMirror,
+  AssemblyNamedPosition,
   AssemblyPattern,
   AssemblyRelation,
   ExplodeConfig,
@@ -217,6 +219,8 @@ function solveSingleMatePair(
   matAnchor: THREE.Matrix4,
   matMovable: THREE.Matrix4,
   swap: boolean,
+  anchorFace2?: FaceInfo,
+  movableFace2?: FaceInfo,
 ): number {
   const cA = getWorldConnector(faceAnchor, matAnchor);
   let cM = getWorldConnector(faceMovable, matMovable);
@@ -331,6 +335,28 @@ function solveSingleMatePair(
     rotateMatrixAroundWorldPoint(matMovable, cM.origin, rotQ);
     cM = getWorldConnector(faceMovable, matMovable)!;
     maxStep = Math.max(maxStep, angleDelta * 10);
+  }
+
+  if (mate.type === 'width') {
+    const cA2 = anchorFace2 ? getWorldConnector(anchorFace2, matAnchor) : null;
+    const midA = cA2
+      ? cA.origin.clone().add(cA2.origin).multiplyScalar(0.5)
+      : cA.origin.clone().addScaledVector(cA.zDir, (mate.offsetMm ?? 0) * 0.5 * (swap ? -1 : 1));
+    const rotQ = rotationBetweenUnitVectors(cM.zDir, nTarget);
+    const ang = cM.zDir.angleTo(nTarget);
+    if (ang > 1e-6) {
+      rotateMatrixAroundWorldPoint(matMovable, cM.origin, rotQ);
+      cM = getWorldConnector(faceMovable, matMovable)!;
+      maxStep = Math.max(maxStep, ang * 10);
+    }
+    const cM2 = movableFace2 ? getWorldConnector(movableFace2, matMovable) : null;
+    const midM = cM2 ? cM.origin.clone().add(cM2.origin).multiplyScalar(0.5) : cM.origin.clone();
+    const signedErr = midM.sub(midA).dot(cA.zDir);
+    if (Math.abs(signedErr) > 1e-6) {
+      translateMatrix(matMovable, cA.zDir.clone().multiplyScalar(-signedErr));
+      maxStep = Math.max(maxStep, Math.abs(signedErr));
+    }
+    return maxStep;
   }
 
   if (mate.type === 'coincident' || mate.type === 'offset' || mate.type === 'planar') {
@@ -507,6 +533,25 @@ function evaluateMateResidual(
     }
   }
 
+  if (mate.type === 'width') {
+    const refA2 = mate.referenceA2
+      ? meshesByPartId[instA.partId]?.faceInfos[mate.referenceA2.topologyIndex]
+      : undefined;
+    const refB2 = mate.referenceB2
+      ? meshesByPartId[instB.partId]?.faceInfos[mate.referenceB2.topologyIndex]
+      : undefined;
+    const cA2 = refA2 ? getWorldConnector(refA2, matA) : null;
+    const cB2 = refB2 ? getWorldConnector(refB2, matB) : null;
+    const midA = cA2
+      ? cA.origin.clone().add(cA2.origin).multiplyScalar(0.5)
+      : cA.origin.clone().addScaledVector(cA.zDir, (mate.offsetMm ?? 0) * 0.5);
+    const midB = cB2 ? cB.origin.clone().add(cB2.origin).multiplyScalar(0.5) : cB.origin.clone();
+    const distErr = Math.abs(midB.sub(midA).dot(cA.zDir));
+    const nTarget = cA.isPlanar && cB.isPlanar && !mate.flipped ? cA.zDir.clone().negate() : cA.zDir.clone();
+    const angErr = cB.zDir.angleTo(nTarget);
+    return { satisfied: distErr < 0.05 && angErr < 1e-3, residualMm: distErr + angErr * 10 };
+  }
+
   const bothPlanar = cA.isPlanar && cB.isPlanar;
   const flip = bothPlanar ? !mate.flipped : Boolean(mate.flipped);
   const targetDir = flip ? cA.zDir.clone().negate() : cA.zDir.clone();
@@ -640,6 +685,13 @@ export function solveAssemblyMates(
       const anchorFace = swap ? faceB : faceA;
       const movableFace = swap ? faceA : faceB;
 
+      const anchorFace2 = swap
+        ? (mate.referenceB2 ? meshesByPartId[anchorInst.partId]?.faceInfos[mate.referenceB2.topologyIndex] : undefined)
+        : (mate.referenceA2 ? meshesByPartId[anchorInst.partId]?.faceInfos[mate.referenceA2.topologyIndex] : undefined);
+      const movableFace2 = swap
+        ? (mate.referenceA2 ? meshesByPartId[movableInst.partId]?.faceInfos[mate.referenceA2.topologyIndex] : undefined)
+        : (mate.referenceB2 ? meshesByPartId[movableInst.partId]?.faceInfos[mate.referenceB2.topologyIndex] : undefined);
+
       const step = solveSingleMatePair(
         mate,
         anchorFace,
@@ -647,6 +699,8 @@ export function solveAssemblyMates(
         workingMats.get(anchorInst.id)!,
         workingMats.get(movableInst.id)!,
         swap,
+        anchorFace2,
+        movableFace2,
       );
       maxStep = Math.max(maxStep, step);
     }
@@ -748,6 +802,7 @@ export function expandAssemblyPatterns(
   instances: PartInstance[],
   patterns: AssemblyPattern[],
   baseTransforms: Record<string, Matrix4Tuple>,
+  mirrors: AssemblyMirror[] = [],
 ): DerivedAssemblyInstance[] {
   const result: DerivedAssemblyInstance[] = [];
   const activeMap = new Map(instances.map((i) => [i.id, i]));
@@ -771,6 +826,31 @@ export function expandAssemblyPatterns(
     );
     const dir = axisVec3(pat.axis);
 
+    if (pat.kind === 'fill') {
+      const rows = Math.max(1, pat.fillRows ?? 2);
+      const cols = Math.max(1, pat.fillCols ?? Math.ceil(pat.count / rows));
+      const sy = pat.fillSpacingY ?? pat.spacingMm;
+      let idx = 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (r === 0 && c === 0) continue;
+          idx++;
+          const shift = new THREE.Vector3(c * pat.spacingMm, r * sy, 0);
+          const mat = new THREE.Matrix4()
+            .makeTranslation(shift.x, shift.y, shift.z)
+            .multiply(baseMat);
+          result.push({
+            renderKey: `${pat.id}-fill-${idx}`,
+            sourceInstance: src,
+            displayName: `${src.name} (${pat.name} #${idx + 1})`,
+            transform: Array.from(mat.elements) as Matrix4Tuple,
+            patternId: pat.id,
+          });
+        }
+      }
+      continue;
+    }
+
     for (let k = 1; k < pat.count; k++) {
       let mat: THREE.Matrix4;
       if (pat.kind === 'linear') {
@@ -778,6 +858,14 @@ export function expandAssemblyPatterns(
         mat = new THREE.Matrix4()
           .makeTranslation(shift.x, shift.y, shift.z)
           .multiply(baseMat);
+      } else if (pat.kind === 'curve') {
+        const R = Math.max(5, pat.curveRadiusMm ?? 60);
+        const arcAngle = (k * pat.spacingMm) / R;
+        const dx = R * Math.sin(arcAngle);
+        const dy = R * (1 - Math.cos(arcAngle));
+        const rot = new THREE.Matrix4().makeRotationZ(arcAngle);
+        const tr = new THREE.Matrix4().makeTranslation(dx, dy, 0);
+        mat = tr.multiply(rot).multiply(baseMat);
       } else {
         const stepDeg =
           Math.abs(pat.totalAngleDeg) >= 359.9
@@ -800,7 +888,76 @@ export function expandAssemblyPatterns(
     }
   }
 
+  for (const mir of mirrors) {
+    if (mir.suppressed) continue;
+    const src = activeMap.get(mir.sourceInstanceId);
+    if (!src || src.suppressed) continue;
+    const baseMat = new THREE.Matrix4().fromArray(
+      baseTransforms[src.id] ?? src.transform,
+    );
+    const sx = mir.plane === 'YZ' ? -1 : 1;
+    const sy = mir.plane === 'XZ' ? -1 : 1;
+    const sz = mir.plane === 'XY' ? -1 : 1;
+    const tx = mir.plane === 'YZ' ? 2 * mir.offsetMm : 0;
+    const ty = mir.plane === 'XZ' ? 2 * mir.offsetMm : 0;
+    const tz = mir.plane === 'XY' ? 2 * mir.offsetMm : 0;
+    const reflectMat = new THREE.Matrix4()
+      .makeScale(sx, sy, sz)
+      .premultiply(new THREE.Matrix4().makeTranslation(tx, ty, tz));
+    const mirrored = reflectMat.multiply(baseMat);
+    result.push({
+      renderKey: `${mir.id}-mir`,
+      sourceInstance: src,
+      displayName: `${src.name} (${mir.name})`,
+      transform: Array.from(mirrored.elements) as Matrix4Tuple,
+      patternId: mir.id,
+    });
+  }
+
   return result;
+}
+
+export function interpolateNamedPositions(
+  posA: AssemblyNamedPosition,
+  posB: AssemblyNamedPosition,
+  t: number,
+): {
+  mateValues: Record<string, { angleDeg?: number; travelMm?: number; offsetMm?: number }>;
+  instanceTransforms: Record<string, Matrix4Tuple>;
+} {
+  const k = Math.max(0, Math.min(1, t));
+  const lerp = (a: number, b: number) => a + (b - a) * k;
+  const mateValues: Record<string, { angleDeg?: number; travelMm?: number; offsetMm?: number }> = {};
+  const allMateIds = new Set([...Object.keys(posA.mateValues), ...Object.keys(posB.mateValues)]);
+  for (const mid of allMateIds) {
+    const va = posA.mateValues[mid] ?? {};
+    const vb = posB.mateValues[mid] ?? {};
+    mateValues[mid] = {
+      angleDeg: va.angleDeg !== undefined || vb.angleDeg !== undefined ? lerp(va.angleDeg ?? 0, vb.angleDeg ?? 0) : undefined,
+      travelMm: va.travelMm !== undefined || vb.travelMm !== undefined ? lerp(va.travelMm ?? 0, vb.travelMm ?? 0) : undefined,
+      offsetMm: va.offsetMm !== undefined || vb.offsetMm !== undefined ? lerp(va.offsetMm ?? 0, vb.offsetMm ?? 0) : undefined,
+    };
+  }
+  const instanceTransforms: Record<string, Matrix4Tuple> = {};
+  const allInstIds = new Set([
+    ...Object.keys(posA.instanceTransforms),
+    ...Object.keys(posB.instanceTransforms),
+  ]);
+  for (const iid of allInstIds) {
+    const ma = new THREE.Matrix4().fromArray(posA.instanceTransforms[iid] ?? IDENTITY_MATRIX4);
+    const mb = new THREE.Matrix4().fromArray(posB.instanceTransforms[iid] ?? IDENTITY_MATRIX4);
+    const pa = new THREE.Vector3(), pb = new THREE.Vector3();
+    const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+    const sa = new THREE.Vector3(), sb = new THREE.Vector3();
+    ma.decompose(pa, qa, sa);
+    mb.decompose(pb, qb, sb);
+    pa.lerp(pb, k);
+    qa.slerp(qb, k);
+    sa.lerp(sb, k);
+    const out = new THREE.Matrix4().compose(pa, qa, sa);
+    instanceTransforms[iid] = Array.from(out.elements) as Matrix4Tuple;
+  }
+  return { mateValues, instanceTransforms };
 }
 
 export function computeExplodedTransforms(

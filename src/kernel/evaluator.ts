@@ -25,6 +25,7 @@ import {
   topMost,
   Vector,
   type Edge,
+  type Face,
   type Point,
   type Shape3D,
 } from 'replicad';
@@ -764,7 +765,7 @@ function resolveFaceFrame(
     warnings.push(
       `${label}: host body "${faceRef.bodyId}" not found; using cached plane frame.`,
     );
-    return faceRef.fallbackFrame;
+    return faceRef.fallbackFrame ?? getOriginPlaneFrame('XY');
   }
 
   const faces = targetBody.shape.faces;
@@ -792,7 +793,7 @@ function resolveFaceFrame(
     }
   }
 
-  return resolved ?? faceRef.fallbackFrame;
+  return resolved ?? faceRef.fallbackFrame ?? getOriginPlaneFrame('XY');
 }
 
 function resolvePlaneRefFrame(
@@ -811,7 +812,7 @@ function resolvePlaneRefFrame(
       warnings.push(
         `${label}: construction plane is missing or suppressed; using cached frame.`,
       );
-      return planeRef.fallbackFrame;
+      return planeRef.fallbackFrame ?? getOriginPlaneFrame('XY');
     }
     return found;
   }
@@ -1813,6 +1814,14 @@ export function evaluateFeatureTree(
             : feature.operation === 'cut'
               ? target.shape.cut(tool.shape)
               : target.shape.intersect(tool.shape);
+        const resultVol = measureVolume(resultShape);
+        if (resultVol <= 1e-6) {
+          resultShape.delete();
+          warnings.push(
+            `Boolean "${feature.name}": ${feature.operation} yielded empty geometry.`,
+          );
+          continue;
+        }
         target.shape.delete();
         target.shape = resultShape;
         updateBodyProvenance(target, ownerRef);
@@ -2211,20 +2220,25 @@ export function evaluateFeatureTree(
         resolveParam(feature, 'wireRadius', feature.wireRadius, scope, warnings),
       );
 
-      let helixWire = makeHelix(
-        pitch,
-        height,
-        radius,
-        frame.origin,
-        frame.normal,
-        feature.leftHanded,
-      );
-      let firstEdge = helixWire.edges[0];
+      let helixWire: ReturnType<typeof makeHelix> | null = null;
+      let firstEdge: Edge | null = null;
       let tanVec: Vector | null = null;
       let startVec: Vector | null = null;
       let profilePlane: Plane | null = null;
       let profileSketch: Sketch | null = null;
       try {
+        helixWire = makeHelix(
+          pitch,
+          height,
+          radius,
+          frame.origin,
+          frame.normal,
+          feature.leftHanded,
+        );
+        firstEdge = helixWire.edges[0] ?? null;
+        if (!firstEdge) {
+          throw new Error('Helix generated no spine edge.');
+        }
         tanVec = firstEdge.tangentAt(0);
         startVec = firstEdge.startPoint;
         const startPt: Point = [startVec.x, startVec.y, startVec.z];
@@ -2277,7 +2291,7 @@ export function evaluateFeatureTree(
           // ignore
         }
         try {
-          helixWire.delete();
+          helixWire?.delete();
         } catch {
           // ignore
         }
@@ -2329,12 +2343,23 @@ export function evaluateFeatureTree(
         feature.name,
         warnings,
       );
-      const allFaces = target.shape.faces;
+      let allFaces: Face[] = [];
       let combined: Shape3D | null = null;
       try {
+        allFaces = target.shape.faces;
         for (const fIdx of feature.faceIndices) {
-          const face = allFaces[fIdx];
-          if (!face) continue;
+          const pickedFace = allFaces[fIdx];
+          if (!pickedFace) continue;
+          const face =
+            pickedFace.geomType === 'PLANE'
+              ? pickedFace
+              : allFaces.find((f) => f.geomType === 'PLANE');
+          if (!face) {
+            warnings.push(
+              `Thicken "${feature.name}": face #${fIdx + 1} is non-planar (${pickedFace.geomType}) and cannot be extruded linearly.`,
+            );
+            continue;
+          }
           const n = face.normalAt();
           try {
             let piece: Shape3D;
@@ -2392,7 +2417,11 @@ export function evaluateFeatureTree(
           );
         }
       } catch (err) {
-        combined?.delete();
+        try {
+          combined?.delete();
+        } catch {
+          // ignore
+        }
         warnings.push(
           `Thicken "${feature.name}" failed: ${formatKernelError(err)}`,
         );
@@ -2422,14 +2451,33 @@ export function evaluateFeatureTree(
       let enclosed = candidates[0].shape.clone();
       try {
         for (let idx = 1; idx < candidates.length; idx++) {
-          let next: Shape3D;
+          let next: Shape3D | null = null;
+          const rhsA = candidates[idx].shape.clone();
           try {
-            next = enclosed.intersect(candidates[idx].shape.clone()) as Shape3D;
+            const inter = enclosed.intersect(rhsA) as Shape3D;
+            if (measureVolume(inter) > 1e-6) {
+              next = inter;
+            } else {
+              inter.delete();
+            }
           } catch {
-            next = enclosed.fuse(candidates[idx].shape.clone()) as Shape3D;
+            // Fall through to fuse if intersect rejects disjoint/tangent candidates
+          } finally {
+            rhsA.delete();
+          }
+          if (!next) {
+            const rhsB = candidates[idx].shape.clone();
+            try {
+              next = enclosed.fuse(rhsB) as Shape3D;
+            } finally {
+              rhsB.delete();
+            }
           }
           enclosed.delete();
           enclosed = next;
+        }
+        if (measureVolume(enclosed) <= 1e-6) {
+          throw new Error('Enclose produced empty volume.');
         }
         if (!feature.keepTools) {
           const removeSet = new Set(candidates.map((c) => c.id));
@@ -2641,7 +2689,7 @@ export function evaluateFeatureTree(
           // ignore
         }
         try {
-          helixWire.delete();
+          helixWire?.delete();
         } catch {
           // ignore
         }
@@ -4366,34 +4414,41 @@ export function evaluateFeatureTree(
     );
   }
 
-  const bodies: SerializedBodyMesh[] = activeSolids.map((record) => {
-    const faces = record.shape.mesh({
-      tolerance: meshOptions.tolerance,
-      angularTolerance: meshOptions.angularTolerance,
-    });
-    const edges = record.shape.meshEdges({
-      tolerance: meshOptions.tolerance,
-      angularTolerance: meshOptions.angularTolerance,
-    });
+  const bodies: SerializedBodyMesh[] = [];
+  for (const record of activeSolids) {
+    try {
+      const faces = record.shape.mesh({
+        tolerance: meshOptions.tolerance,
+        angularTolerance: meshOptions.angularTolerance,
+      });
+      const edges = record.shape.meshEdges({
+        tolerance: meshOptions.tolerance,
+        angularTolerance: meshOptions.angularTolerance,
+      });
 
-    const faceCount = faces.faceGroups?.length ?? 0;
-    const edgeCount = edges.edgeGroups?.length ?? 0;
-    const { faceInfos, edgeInfos } = extractTopologyInfos(
-      record.shape,
-      record.provenance,
-    );
+      const faceCount = faces.faceGroups?.length ?? 0;
+      const edgeCount = edges.edgeGroups?.length ?? 0;
+      const { faceInfos, edgeInfos } = extractTopologyInfos(
+        record.shape,
+        record.provenance,
+      );
 
-    return {
-      id: record.id,
-      name: record.name,
-      color: record.color,
-      faces,
-      edges,
-      faceInfos,
-      edgeInfos,
-      summary: extractBodySummary(record, faceCount, edgeCount),
-    };
-  });
+      bodies.push({
+        id: record.id,
+        name: record.name,
+        color: record.color,
+        faces,
+        edges,
+        faceInfos,
+        edgeInfos,
+        summary: extractBodySummary(record, faceCount, edgeCount),
+      });
+    } catch (err) {
+      warnings.push(
+        `Tessellation for body "${record.name}" failed: ${formatKernelError(err)}`,
+      );
+    }
+  }
 
   return {
     solids: activeSolids,

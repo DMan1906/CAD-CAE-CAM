@@ -1,0 +1,738 @@
+{
+  "format": "vektorcad-project",
+  "version": 2,
+  "projectName": "3-Part Gearbox Showcase",
+  "savedAt": "2026-12-11T08:39:02.561Z",
+  "activeTabId": "part-studio-1",
+  "tabs": [
+    {
+      "id": "part-studio-1",
+      "kind": "part-studio",
+      "name": "1. Gearbox Housing",
+      "features": [
+        {
+          "id": "p1-box",
+          "name": "Housing Blank",
+          "type": "box",
+          "width": 90,
+          "depth": 65,
+          "height": 28,
+          "offsetX": 0,
+          "offsetY": 0,
+          "offsetZ": 0,
+          "centered": true,
+          "operation": "new",
+          "suppressed": false,
+          "paramBindings": {
+            "width": "housing_w",
+            "depth": "housing_d",
+            "height": "housing_h"
+          }
+        },
+        {
+          "id": "p1-plane-top",
+          "name": "Boss Plane",
+          "type": "plane",
+          "basePlane": "XY",
+          "offsetMm": 28,
+          "suppressed": false
+        },
+        {
+          "id": "p1-sk-boss",
+          "name": "Boss Sketch",
+          "type": "sketch",
+          "plane": {
+            "kind": "plane-feature",
+            "planeFeatureId": "p1-plane-top",
+            "fallbackFrame": {
+              "origin": [
+                0,
+                0,
+                28
+              ],
+              "xDir": [
+                1,
+                0,
+                0
+              ],
+              "yDir": [
+                0,
+                1,
+                0
+              ],
+              "normal": [
+                0,
+                0,
+                1
+              ]
+            }
+          },
+          "entities": [
+            {
+              "id": "p1-c1",
+              "kind": "circle",
+              "cx": 0,
+              "cy": 0,
+              "radius": 18
+            }
+          ],
+          "variables": [],
+          "constraints": [],
+          "suppressed": false
+        },
+        {
+          "id": "p1-ext-boss",
+          "name": "Bearing Boss",
+          "type": "extrude",
+          "sketchId": "p1-sk-boss",
+          "depth": 10,
+          "symmetric": false,
+          "reverseDirection": false,
+          "operation": "union",
+          "suppressed": false
+        },
+        {
+          "id": "p1-sk-bore",
+          "name": "Bore Sketch",
+          "type": "sketch",
+          "plane": {
+            "kind": "origin",
+            "planeId": "XY"
+          },
+          "entities": [
+            {
+              "id": "p1-c2",
+              "kind": "circle",
+              "cx": 0,
+              "cy": 0,
+              "radius": 12
+            }
+          ],
+          "variables": [],
+          "constraints": [],
+          "suppressed": false
+        },
+        {
+          "id": "p1-cut-bore",
+          "name": "Center Bore Cut",
+          "type": "cut",
+          "sketchId": "p1-sk-bore",
+          "depth": 40,
+          "throughAll": true,
+          "reverseDirection": false,
+          "suppressed": false
+        },
+        {
+          "id": "p1-hole-cbore",
+          "name": "Mounting Cbore M5",
+          "type": "hole",
+          "holeType": "counterbore",
+          "plane": {
+            "kind": "plane-feature",
+            "planeFeatureId": "p1-plane-top",
+            "fallbackFrame": {
+              "origin": [
+                0,
+                0,
+                28
+              ],
+              "xDir": [
+                1,
+                0,
+                0
+              ],
+              "yDir": [
+                0,
+                1,
+                0
+              ],
+              "normal": [
+                0,
+                0,
+                1
+              ]
+            }
+          },
+          "x": 32,
+          "y": 22,
+          "diameter": 5.5,
+          "depth": 28,
+          "throughAll": true,
+          "cboreDiameter": 10,
+          "cboreDepth": 4,
+          "suppressed": false
+        },
+        {
+          "id": "p1-fillet",
+          "name": "Top Edge Fillet",
+          "type": "fillet",
+          "targetBodyId": "p1-box",
+          "selectionMode": "top",
+          "edgeIndices": [],
+          "radius": 1.5,
+          "suppressed": false
+        },
+        {
+          "id": "p1-chamfer",
+          "name": "Bottom Chamfer",
+          "type": "chamfer",
+          "targetBodyId": "p1-box",
+          "selectionMode": "bottom",
+          "edgeIndices": [],
+          "distance": 1,
+          "suppressed": false
+        },
+        {
+          "id": "p1-mate-conn",
+          "name": "Bearing Datum MC",
+          "type": "mate-connector",
+          "plane": {
+            "kind": "plane-feature",
+            "planeFeatureId": "p1-plane-top",
+            "fallbackFrame": {
+              "origin": [
+                0,
+                0,
+                28
+              ],
+              "xDir": [
+                1,
+                0,
+                0
+              ],
+              "yDir": [
+                0,
+                1,
+                0
+              ],
+              "normal": [
+                0,
+                0,
+                1
+              ]
+            }
+          },
+          "offsetX": 0,
+          "offsetY": 0,
+          "offsetZ": 10,
+          "rotZDeg": 0,
+          "suppressed": false
+        },
+        {
+          "id": "p1-qvar",
+          "name": "Housing Volume QV",
+          "type": "query-variable",
+          "variableName": "qv_housing_vol",
+          "targetBodyId": "p1-box",
+          "metric": "volume",
+          "suppressed": false
+        },
+        {
+          "id": "p1-decal",
+          "name": "Spec Plate Decal",
+          "type": "decal",
+          "targetBodyId": "p1-box",
+          "faceIndex": 0,
+          "label": "GEARBOX-A1",
+          "width": 22,
+          "height": 8,
+          "rotationDeg": 0,
+          "imageDataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+          "suppressed": false
+        }
+      ],
+      "globalVariables": [
+        {
+          "id": "gv-hw",
+          "name": "housing_w",
+          "expression": "90",
+          "value": 90,
+          "unit": "mm"
+        },
+        {
+          "id": "gv-hd",
+          "name": "housing_d",
+          "expression": "65",
+          "value": 65,
+          "unit": "mm"
+        },
+        {
+          "id": "gv-hh",
+          "name": "housing_h",
+          "expression": "28",
+          "value": 28,
+          "unit": "mm"
+        },
+        {
+          "id": "gv-br",
+          "name": "bore_r",
+          "expression": "12",
+          "value": 12,
+          "unit": "mm"
+        }
+      ],
+      "configurations": [
+        {
+          "id": "cfg-std",
+          "name": "Standard (90mm)",
+          "variableOverrides": {}
+        },
+        {
+          "id": "cfg-hd",
+          "name": "Heavy Duty (110mm)",
+          "variableOverrides": {
+            "housing_w": "110",
+            "housing_h": "34"
+          }
+        }
+      ],
+      "activeConfigurationId": "cfg-std",
+      "materialId": "aluminum-6061"
+    },
+    {
+      "id": "part-studio-2",
+      "kind": "part-studio",
+      "name": "2. Turbine Shaft & Gear",
+      "features": [
+        {
+          "id": "p2-gear",
+          "name": "Turbine Pinion",
+          "type": "spur-gear",
+          "plane": {
+            "kind": "origin",
+            "planeId": "XY"
+          },
+          "moduleMm": 2.2,
+          "teeth": 16,
+          "pressureAngleDeg": 20,
+          "thickness": 14,
+          "boreDiameter": 10,
+          "operation": "new",
+          "suppressed": false
+        },
+        {
+          "id": "p2-shaft",
+          "name": "Drive Shaft",
+          "type": "cylinder",
+          "radius": 5,
+          "height": 58,
+          "axis": "Z",
+          "offsetX": 0,
+          "offsetY": 0,
+          "offsetZ": -18,
+          "centered": false,
+          "operation": "union",
+          "suppressed": false
+        },
+        {
+          "id": "p2-p1",
+          "name": "Nose Plane 1",
+          "type": "plane",
+          "basePlane": "XY",
+          "offsetMm": 40,
+          "suppressed": false
+        },
+        {
+          "id": "p2-p2",
+          "name": "Nose Plane 2",
+          "type": "plane",
+          "basePlane": "XY",
+          "offsetMm": 52,
+          "suppressed": false
+        },
+        {
+          "id": "p2-sk-l1",
+          "name": "Loft Base",
+          "type": "sketch",
+          "plane": {
+            "kind": "plane-feature",
+            "planeFeatureId": "p2-p1",
+            "fallbackFrame": {
+              "origin": [
+                0,
+                0,
+                40
+              ],
+              "xDir": [
+                1,
+                0,
+                0
+              ],
+              "yDir": [
+                0,
+                1,
+                0
+              ],
+              "normal": [
+                0,
+                0,
+                1
+              ]
+            }
+          },
+          "entities": [
+            {
+              "id": "l1c",
+              "kind": "circle",
+              "cx": 0,
+              "cy": 0,
+              "radius": 5
+            }
+          ],
+          "variables": [],
+          "constraints": [],
+          "suppressed": false
+        },
+        {
+          "id": "p2-sk-l2",
+          "name": "Loft Tip",
+          "type": "sketch",
+          "plane": {
+            "kind": "plane-feature",
+            "planeFeatureId": "p2-p2",
+            "fallbackFrame": {
+              "origin": [
+                0,
+                0,
+                52
+              ],
+              "xDir": [
+                1,
+                0,
+                0
+              ],
+              "yDir": [
+                0,
+                1,
+                0
+              ],
+              "normal": [
+                0,
+                0,
+                1
+              ]
+            }
+          },
+          "entities": [
+            {
+              "id": "l2c",
+              "kind": "circle",
+              "cx": 0,
+              "cy": 0,
+              "radius": 2.5
+            }
+          ],
+          "variables": [],
+          "constraints": [],
+          "suppressed": false
+        },
+        {
+          "id": "p2-loft",
+          "name": "Spinner Nose Cone",
+          "type": "loft",
+          "sketchIds": [
+            "p2-sk-l1",
+            "p2-sk-l2"
+          ],
+          "ruled": false,
+          "operation": "union",
+          "suppressed": false
+        },
+        {
+          "id": "p2-helix",
+          "name": "Oil Return Helix",
+          "type": "helix",
+          "plane": {
+            "kind": "origin",
+            "planeId": "XY"
+          },
+          "radius": 5.2,
+          "pitch": 8,
+          "height": 24,
+          "wireRadius": 0.7,
+          "leftHanded": false,
+          "operation": "cut",
+          "suppressed": false
+        }
+      ],
+      "globalVariables": [],
+      "configurations": [
+        {
+          "id": "cfg-t1",
+          "name": "Default",
+          "variableOverrides": {}
+        }
+      ],
+      "activeConfigurationId": "cfg-t1",
+      "materialId": "steel-1018"
+    },
+    {
+      "id": "part-studio-3",
+      "kind": "part-studio",
+      "name": "3. Bracket & Frame",
+      "features": [
+        {
+          "id": "p3-sm",
+          "name": "Mounting Bracket (SM)",
+          "type": "sheet-metal",
+          "plane": {
+            "kind": "origin",
+            "planeId": "XY"
+          },
+          "width": 85,
+          "depth": 50,
+          "thickness": 2.5,
+          "bendRadius": 3,
+          "kFactor": 0.4,
+          "flangeHeight": 18,
+          "flangeAngleDeg": 90,
+          "flangeEdges": [
+            "front",
+            "back"
+          ],
+          "addHem": true,
+          "cornerBreakMm": 2,
+          "tabWidth": 14,
+          "tabLength": 10,
+          "subMode": "standard",
+          "finished": true,
+          "operation": "new",
+          "suppressed": false
+        },
+        {
+          "id": "p3-sk-fr",
+          "name": "Subframe Path",
+          "type": "sketch",
+          "plane": {
+            "kind": "origin",
+            "planeId": "XY"
+          },
+          "entities": [
+            {
+              "id": "p3-fr-rect",
+              "kind": "rectangle",
+              "cx": 0,
+              "cy": 0,
+              "width": 85,
+              "height": 50,
+              "rotationDeg": 0
+            }
+          ],
+          "variables": [],
+          "constraints": [],
+          "suppressed": false
+        },
+        {
+          "id": "p3-tag",
+          "name": "ISO 10799 Tag",
+          "type": "tag-profile",
+          "sketchId": "p3-sk-fr",
+          "standard": "ISO 10799",
+          "profileName": "SHS 12x12x2",
+          "material": "S355 Steel",
+          "suppressed": false
+        },
+        {
+          "id": "p3-frame",
+          "name": "Stiffener Frame",
+          "type": "frame",
+          "sketchId": "p3-sk-fr",
+          "profile": "square-tube",
+          "width": 10,
+          "height": 10,
+          "wallThickness": 1.5,
+          "addEndCaps": true,
+          "addGussets": true,
+          "trimMode": "miter",
+          "operation": "union",
+          "suppressed": false
+        }
+      ],
+      "globalVariables": [],
+      "configurations": [
+        {
+          "id": "cfg-b1",
+          "name": "Default",
+          "variableOverrides": {}
+        }
+      ],
+      "activeConfigurationId": "cfg-b1",
+      "materialId": "stainless-304"
+    },
+    {
+      "id": "asm-tab-1",
+      "kind": "assembly",
+      "name": "Gearbox 3-Part Assembly",
+      "assembly": {
+        "id": "asm-showcase",
+        "name": "Gearbox 3-Part Assembly",
+        "instances": [
+          {
+            "id": "inst-housing",
+            "partId": "part-studio-1",
+            "name": "Gearbox Housing 1",
+            "grounded": true,
+            "suppressed": false,
+            "transform": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "id": "inst-turbine",
+            "partId": "part-studio-2",
+            "name": "Turbine Shaft 1",
+            "grounded": false,
+            "suppressed": false,
+            "transform": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              28,
+              1
+            ]
+          },
+          {
+            "id": "inst-bracket",
+            "partId": "part-studio-3",
+            "name": "Mounting Bracket 1",
+            "grounded": false,
+            "suppressed": false,
+            "transform": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              -18,
+              1
+            ]
+          },
+          {
+            "id": "inst-spacer",
+            "partId": "lib-spacer",
+            "name": "Spacer Ring 1",
+            "grounded": false,
+            "suppressed": false,
+            "transform": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+              110,
+              0,
+              0,
+              1
+            ]
+          }
+        ],
+        "mates": [
+          {
+            "id": "mate-shaft-align",
+            "name": "Concentric Bore-Shaft",
+            "type": "concentric",
+            "suppressed": false,
+            "referenceA": {
+              "instanceId": "inst-housing",
+              "topologyKind": "face",
+              "topologyIndex": 0
+            },
+            "referenceB": {
+              "instanceId": "inst-turbine",
+              "topologyKind": "face",
+              "topologyIndex": 0
+            },
+            "angleDeg": 0
+          }
+        ],
+        "relations": [],
+        "groups": [
+          {
+            "id": "grp-1",
+            "name": "Housing Group",
+            "instanceIds": [
+              "inst-housing",
+              "inst-bracket"
+            ],
+            "suppressed": false
+          }
+        ],
+        "patterns": [
+          {
+            "id": "apat-1",
+            "name": "Spacer Array",
+            "kind": "linear",
+            "sourceInstanceId": "inst-spacer",
+            "count": 2,
+            "spacingMm": 22,
+            "axis": "Y",
+            "totalAngleDeg": 0,
+            "suppressed": false
+          }
+        ],
+        "mirrors": [
+          {
+            "id": "amir-1",
+            "name": "Mirror Spacer",
+            "sourceInstanceId": "inst-spacer",
+            "plane": "YZ",
+            "offsetMm": 0,
+            "suppressed": true
+          }
+        ],
+        "namedPositions": [],
+        "configurations": [],
+        "activeConfigurationId": null,
+        "assemblyFeatures": [],
+        "explode": {
+          "enabled": false,
+          "factor": 0.65,
+          "distanceScale": 55,
+          "customVectors": {}
+        }
+      }
+    }
+  ]
+}

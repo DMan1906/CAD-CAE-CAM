@@ -3,6 +3,8 @@ import { expandAssemblyPatterns } from '../../assembly/mateSolver';
 import { useCadStore } from '../../store/useCadStore';
 import { computeMassGrams, getMaterialPreset } from '../../utils/materials';
 
+const EMPTY_LIST: never[] = [];
+
 interface BomRow {
   itemNo: number;
   partName: string;
@@ -17,7 +19,8 @@ interface BomRow {
 export function BomDrawer() {
   const instances = useCadStore((s) => s.assembly.instances);
   const patterns = useCadStore((s) => s.assembly.patterns);
-  const mirrors = useCadStore((s) => s.assembly.mirrors ?? []);
+  const rawMirrors = useCadStore((s) => s.assembly.mirrors);
+  const mirrors = rawMirrors ?? EMPTY_LIST;
   const solvedTransforms = useCadStore((s) => s.solvedAssemblyTransforms);
   const bodies = useCadStore((s) => s.bodies);
   const partStudioMeshesById = useCadStore((s) => s.partStudioMeshesById);

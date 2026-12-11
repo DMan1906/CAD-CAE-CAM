@@ -24,18 +24,25 @@ import {
 } from '../../assembly/types';
 import { useCadStore } from '../../store/useCadStore';
 
+const EMPTY_LIST: never[] = [];
+
 export function AssemblyTreePanel() {
   const instances = useCadStore((s) => s.assembly.instances);
   const workspaceTabs = useCadStore((s) => s.workspaceTabs);
   const partStudioTabs = workspaceTabs.filter((t) => t.kind === 'part-studio');
   const mates = useCadStore((s) => s.assembly.mates);
-  const relations = useCadStore((s) => s.assembly.relations ?? []);
+  const rawRelations = useCadStore((s) => s.assembly.relations);
   const groups = useCadStore((s) => s.assembly.groups);
   const patterns = useCadStore((s) => s.assembly.patterns);
-  const mirrors = useCadStore((s) => s.assembly.mirrors ?? []);
-  const namedPositions = useCadStore((s) => s.assembly.namedPositions ?? []);
-  const assemblyFeatures = useCadStore((s) => s.assembly.assemblyFeatures ?? []);
-  const configurations = useCadStore((s) => s.assembly.configurations ?? []);
+  const rawMirrors = useCadStore((s) => s.assembly.mirrors);
+  const rawNamedPositions = useCadStore((s) => s.assembly.namedPositions);
+  const rawAssemblyFeatures = useCadStore((s) => s.assembly.assemblyFeatures);
+  const rawConfigurations = useCadStore((s) => s.assembly.configurations);
+  const relations = rawRelations ?? EMPTY_LIST;
+  const mirrors = rawMirrors ?? EMPTY_LIST;
+  const namedPositions = rawNamedPositions ?? EMPTY_LIST;
+  const assemblyFeatures = rawAssemblyFeatures ?? EMPTY_LIST;
+  const configurations = rawConfigurations ?? EMPTY_LIST;
   const activeConfigurationId = useCadStore(
     (s) => s.assembly.activeConfigurationId,
   );

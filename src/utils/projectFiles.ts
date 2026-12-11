@@ -167,12 +167,7 @@ export function loadWorkspaceFromLocalStorage(): VektorProjectFileV2 | null {
   }
 }
 
-export function downloadProjectFile(
-  projectName: string,
-  activeTabId: string,
-  tabs: WorkspaceTab[],
-): void {
-  const json = serializeWorkspaceProject(projectName, activeTabId, tabs);
+export function downloadProjectJson(projectName: string, json: string): void {
   const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
   const slug =
     projectName
@@ -187,4 +182,15 @@ export function downloadProjectFile(
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+export function downloadProjectFile(
+  projectName: string,
+  activeTabId: string,
+  tabs: WorkspaceTab[],
+): void {
+  downloadProjectJson(
+    projectName,
+    serializeWorkspaceProject(projectName, activeTabId, tabs),
+  );
 }

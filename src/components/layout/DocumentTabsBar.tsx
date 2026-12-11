@@ -1,7 +1,7 @@
 import { Copy, FolderOpen, Layers, Plus, Save, Upload, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useCadStore } from '../../store/useCadStore';
-import { downloadProjectFile } from '../../utils/projectFiles';
+import { downloadProjectJson } from '../../utils/projectFiles';
 
 export function DocumentTabsBar() {
   const projectName = useCadStore((s) => s.projectName);
@@ -27,9 +27,7 @@ export function DocumentTabsBar() {
   const handleDownloadProject = () => {
     persistWorkspaceSnapshot();
     const json = exportCurrentProjectJson();
-    void json;
-    const state = useCadStore.getState();
-    downloadProjectFile(state.projectName, state.activeTabId, state.workspaceTabs);
+    downloadProjectJson(useCadStore.getState().projectName, json);
     setStatusNotice('Saved .vcad.json');
     window.setTimeout(() => setStatusNotice(null), 2000);
   };

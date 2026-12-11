@@ -48,6 +48,8 @@ import {
 import { cadClient } from '../../kernel/cadClient';
 import { downloadSketchDXF } from '../../sketch/dxfExport';
 import { useCadStore } from '../../store/useCadStore';
+
+const EMPTY_LIST: never[] = [];
 import { DEMO_PRESETS } from '../../utils/demoPresets';
 import type {
   DisplayMode,
@@ -144,7 +146,8 @@ export function TopToolbar() {
 
   const assemblyInstances = useCadStore((s) => s.assembly.instances);
   const assemblyPatterns = useCadStore((s) => s.assembly.patterns);
-  const assemblyMirrors = useCadStore((s) => s.assembly.mirrors ?? []);
+  const rawAssemblyMirrors = useCadStore((s) => s.assembly.mirrors);
+  const assemblyMirrors = rawAssemblyMirrors ?? EMPTY_LIST;
   const explodeConfig = useCadStore((s) => s.assembly.explode);
   const showBomPanel = useCadStore((s) => s.showBomPanel);
   const solvedAssemblyTransforms = useCadStore(

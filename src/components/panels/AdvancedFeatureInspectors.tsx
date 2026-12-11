@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Box, Compass, Layers, Spline, Variable } from 'lucide-react';
 import { useCadStore } from '../../store/useCadStore';
 import type {
@@ -35,8 +36,10 @@ export function SurfaceInspector({ feature }: { feature: SurfaceFeature }) {
   const stopPickingFacesForFeature = useCadStore(
     (s) => s.stopPickingFacesForFeature,
   );
-  const sketches = useCadStore((s) =>
-    s.history.present.features.filter((f): f is SketchFeature => f.type === 'sketch'),
+  const allFeatures = useCadStore((s) => s.history.present.features);
+  const sketches = useMemo(
+    () => allFeatures.filter((f): f is SketchFeature => f.type === 'sketch'),
+    [allFeatures],
   );
   const isPicking = pickingFacesForFeatureId === feature.id;
 
@@ -1148,8 +1151,10 @@ export function DirectEditFeatureInspector({
 }) {
   const updateFeature = useCadStore((s) => s.updateFeature);
   const snapshotForUndo = useCadStore((s) => s.snapshotForUndo);
-  const sketches = useCadStore((s) =>
-    s.history.present.features.filter((f): f is SketchFeature => f.type === 'sketch'),
+  const allFeatures = useCadStore((s) => s.history.present.features);
+  const sketches = useMemo(
+    () => allFeatures.filter((f): f is SketchFeature => f.type === 'sketch'),
+    [allFeatures],
   );
   const pickingFacesForFeatureId = useCadStore((s) => s.pickingFacesForFeatureId);
   const startPickingFacesForFeature = useCadStore((s) => s.startPickingFacesForFeature);

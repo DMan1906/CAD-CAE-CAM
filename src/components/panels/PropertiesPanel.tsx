@@ -4320,8 +4320,10 @@ function RibInspector({
   const updateFeature = useCadStore((s) => s.updateFeature);
   const snapshotForUndo = useCadStore((s) => s.snapshotForUndo);
   const setFeatureParamBinding = useCadStore((s) => s.setFeatureParamBinding);
-  const sketches = useCadStore((s) =>
-    s.history.present.features.filter((f): f is SketchFeature => f.type === 'sketch'),
+  const allFeatures = useCadStore((s) => s.history.present.features);
+  const sketches = useMemo(
+    () => allFeatures.filter((f): f is SketchFeature => f.type === 'sketch'),
+    [allFeatures],
   );
 
   return (
@@ -4863,8 +4865,10 @@ function ExternalThreadInspector({ feature }: { feature: ExternalThreadFeature }
 function CurvePatternInspector({ feature }: { feature: CurvePatternFeature }) {
   const updateFeature = useCadStore((s) => s.updateFeature);
   const snapshotForUndo = useCadStore((s) => s.snapshotForUndo);
-  const sketches = useCadStore((s) =>
-    s.history.present.features.filter((f): f is SketchFeature => f.type === 'sketch'),
+  const allFeatures = useCadStore((s) => s.history.present.features);
+  const sketches = useMemo(
+    () => allFeatures.filter((f): f is SketchFeature => f.type === 'sketch'),
+    [allFeatures],
   );
   return (
     <div className="space-y-3">

@@ -500,11 +500,15 @@ function MateAnimator() {
   return null;
 }
 
+const EMPTY_LIST: never[] = [];
+
 export function AssemblyViewport() {
   const instances = useCadStore((s) => s.assembly.instances);
   const patterns = useCadStore((s) => s.assembly.patterns);
-  const mirrors = useCadStore((s) => s.assembly.mirrors ?? []);
-  const assemblyFeatures = useCadStore((s) => s.assembly.assemblyFeatures ?? []);
+  const rawMirrors = useCadStore((s) => s.assembly.mirrors);
+  const rawAssemblyFeatures = useCadStore((s) => s.assembly.assemblyFeatures);
+  const mirrors = rawMirrors ?? EMPTY_LIST;
+  const assemblyFeatures = rawAssemblyFeatures ?? EMPTY_LIST;
   const explode = useCadStore((s) => s.assembly.explode);
   const solvedTransforms = useCadStore((s) => s.solvedAssemblyTransforms);
   const bodies = useCadStore((s) => s.bodies);

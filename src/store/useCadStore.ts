@@ -319,6 +319,10 @@ const INITIAL_ASSEMBLY: AssemblyDocument = {
   relations: [],
   groups: [],
   patterns: [],
+  mirrors: [],
+  namedPositions: [],
+  configurations: [],
+  assemblyFeatures: [],
   explode: {
     enabled: false,
     factor: 0.65,
@@ -1420,7 +1424,7 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
       activeTabId: state.activeTabId,
       tabs: synced,
     });
-    set({ workspaceTabs: synced, lastSavedAt: savedAt });
+    set({ lastSavedAt: savedAt });
   },
 
   setStudioMode: (studioMode) => {

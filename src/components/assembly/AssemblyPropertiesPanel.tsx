@@ -82,17 +82,24 @@ function PoseField({
   );
 }
 
+const EMPTY_LIST: never[] = [];
+
 export function AssemblyPropertiesPanel() {
   const instances = useCadStore((s) => s.assembly.instances);
   const mates = useCadStore((s) => s.assembly.mates);
-  const relations = useCadStore((s) => s.assembly.relations ?? []);
+  const rawRelations = useCadStore((s) => s.assembly.relations);
   const groups = useCadStore((s) => s.assembly.groups);
   const patterns = useCadStore((s) => s.assembly.patterns);
-  const mirrors = useCadStore((s) => s.assembly.mirrors ?? []);
-  const namedPositions = useCadStore((s) => s.assembly.namedPositions ?? []);
-  const configurations = useCadStore((s) => s.assembly.configurations ?? []);
+  const rawMirrors = useCadStore((s) => s.assembly.mirrors);
+  const rawNamedPositions = useCadStore((s) => s.assembly.namedPositions);
+  const rawConfigurations = useCadStore((s) => s.assembly.configurations);
   const activeCfgId = useCadStore((s) => s.assembly.activeConfigurationId);
-  const assemblyFeatures = useCadStore((s) => s.assembly.assemblyFeatures ?? []);
+  const rawAssemblyFeatures = useCadStore((s) => s.assembly.assemblyFeatures);
+  const relations = rawRelations ?? EMPTY_LIST;
+  const mirrors = rawMirrors ?? EMPTY_LIST;
+  const namedPositions = rawNamedPositions ?? EMPTY_LIST;
+  const configurations = rawConfigurations ?? EMPTY_LIST;
+  const assemblyFeatures = rawAssemblyFeatures ?? EMPTY_LIST;
   const motionStudy = useCadStore((s) => s.motionStudy);
   const solvedTransforms = useCadStore((s) => s.solvedAssemblyTransforms);
   const mateDiagnostics = useCadStore((s) => s.mateDiagnostics);

@@ -6,7 +6,7 @@ import {
 } from './store/useCadStore';
 import { TopToolbar } from './components/layout/TopToolbar';
 import { DocumentTabsBar } from './components/layout/DocumentTabsBar';
-import { downloadProjectFile } from './utils/projectFiles';
+import { downloadProjectJson } from './utils/projectFiles';
 import { StatusBar } from './components/layout/StatusBar';
 import { FeatureTreePanel } from './components/panels/FeatureTreePanel';
 import { ParametersDrawer } from './components/panels/ParametersDrawer';
@@ -166,8 +166,8 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         state.persistWorkspaceSnapshot();
-        const fresh = useCadStore.getState();
-        downloadProjectFile(fresh.projectName, fresh.activeTabId, fresh.workspaceTabs);
+        const json = state.exportCurrentProjectJson();
+        downloadProjectJson(useCadStore.getState().projectName, json);
         return;
       }
 

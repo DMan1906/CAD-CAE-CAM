@@ -31,6 +31,7 @@ import {
 import type {
   AssemblyPartId,
   InterferencePair,
+  LibraryPartId,
   Matrix4Tuple,
 } from '../assembly/types';
 import {
@@ -4403,9 +4404,7 @@ export function evaluateFeatureTree(
   };
 }
 
-export function buildLibraryPartSolid(
-  partId: Exclude<AssemblyPartId, 'part-studio-1'>,
-): ActiveBodyRecord {
+export function buildLibraryPartSolid(partId: LibraryPartId): ActiveBodyRecord {
   if (partId === 'lib-shaft') {
     const journal = makeCylinder(9, 44, [0, 0, 0], [0, 0, 1]);
     const flange = makeCylinder(14, 6, [0, 0, 44], [0, 0, 1]);
@@ -4460,7 +4459,7 @@ export function buildLibraryPartSolid(
 export function buildLibraryPartMeshes(
   meshOptions: MeshTessellationOptions = { tolerance: 0.05, angularTolerance: 15 },
 ): Record<string, SerializedBodyMesh> {
-  const partIds: Array<Exclude<AssemblyPartId, 'part-studio-1'>> = [
+  const partIds: LibraryPartId[] = [
     'lib-shaft',
     'lib-plate',
     'lib-spacer',

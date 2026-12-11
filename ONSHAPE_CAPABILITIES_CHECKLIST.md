@@ -229,3 +229,13 @@ Stare reală față de VektorCAD (`[x]` = implementat și verificat anterior; `[
 - [x] **Configurations & Variables** de asamblare (`AssemblyConfiguration` + `applyAssemblyConfiguration`) — `useCadStore.ts` / `AssemblyPropertiesPanel.tsx`
 - [x] **Assembly features** (Cut/Hole B-Rep la nivel de asamblare `evaluateAssemblyCutFeature`) — `evaluator.ts` / `AssemblyPropertiesPanel.tsx`
 - [x] **Drawings / Render Studio** (`DrawingStudioModal.tsx` cu 4 vederi ortogonale+izometrică SVG/Print ISO A3 + `RenderStudioModal.tsx` cu preseturi iluminare & capture PNG) — `drawingProjection.ts` / `RenderStudioModal.tsx`
+
+---
+
+## 20. Multi-File Workspace, Project Persistence & Final UI Polish
+- [x] **Multi-Tab Part Studio & Assembly Workspace** (creare, duplicare, redenumire inline, închidere și comutare independentă a tab-urilor de lucru cu cache B-Rep separat în Web Worker) — `DocumentTabsBar.tsx` / `useCadStore.ts` / `cad.worker.ts`
+- [x] **Project File Save / Open / Merge Multiple Files (`.vcad.json`, `Ctrl+S`)** (serializare v2, validare schemă și îmbinare multi-fișier cu remapare automată a ID-urilor și legăturilor cross-tab) — `projectFiles.ts` / `DocumentTabsBar.tsx` / `App.tsx`
+- [x] **Browser Autosave & Restore** (salvare automată debounced în `localStorage` sub `vektorcad.workspace.v2` și indicator în bară) — `projectFiles.ts` / `useCadStore.ts` / `StatusBar.tsx`
+- [x] **Multi-File STEP / STL Batch Import** (selecție multiplă de fișiere CAD la import cu generare succesivă a corpurilor B-Rep în studiu) — `TopToolbar.tsx`
+- [x] **Cross-Tab Assembly Insert, BOM & STEP/STL Export** (inserare piese din orice Part Studio tab în orice Assembly tab + expandare BOM și export complet incluzând Mirrors) — `AssemblyTreePanel.tsx` / `BomDrawer.tsx` / `TopToolbar.tsx` / `cad.worker.ts`
+- [x] **Detailing, Direct Edit, Surface, Curve 3D, Sheet Metal & Frame Full Inspectors** (selectori interactivi fețe/muchii pentru `face-blend`, `modify-fillet`, `delete-face`, `replace-face`, `decal`; redenumire inline în Feature Tree; upload & randare 3D Decal texturat cu orientare pe fața țintă; controale numerice 2D inline și manager Reference Images; inspectori compleți Assembly Mirrors, Features, Curve/Fill Patterns & Width Mate) — `FeatureTreePanel.tsx` / `BRepMesh.tsx` / `ViewportContextBar.tsx` / `AdvancedFeatureInspectors.tsx` / `CadViewport.tsx` / `SketchToolbarOverlay.tsx` / `PropertiesPanel.tsx` / `AssemblyTreePanel.tsx` / `AssemblyPropertiesPanel.tsx`

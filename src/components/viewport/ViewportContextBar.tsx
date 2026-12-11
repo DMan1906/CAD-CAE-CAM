@@ -81,7 +81,9 @@ export function ViewportContextBar() {
     ? features.find(
         (f) =>
           f.id === pickingEdgesForFeatureId &&
-          (f.type === 'fillet' || f.type === 'chamfer'),
+          (f.type === 'fillet' ||
+            f.type === 'chamfer' ||
+            f.type === 'modify-fillet'),
       ) ?? null
     : null;
 
@@ -93,7 +95,11 @@ export function ViewportContextBar() {
             f.type === 'draft' ||
             f.type === 'move-face' ||
             f.type === 'thicken' ||
-            f.type === 'surface'),
+            f.type === 'surface' ||
+            f.type === 'face-blend' ||
+            f.type === 'delete-face' ||
+            f.type === 'replace-face' ||
+            f.type === 'decal'),
       ) ?? null
     : null;
 
@@ -150,7 +156,8 @@ export function ViewportContextBar() {
       {/* Top-Center Live Rollback Edge-Picking Banner */}
       {pickingFeature &&
         (pickingFeature.type === 'fillet' ||
-          pickingFeature.type === 'chamfer') && (
+          pickingFeature.type === 'chamfer' ||
+          pickingFeature.type === 'modify-fillet') && (
           <div className="pointer-events-none absolute top-3 left-1/2 z-30 -translate-x-1/2">
             <div className="pointer-events-auto flex items-center gap-2.5 rounded-lg border border-amber-500/45 bg-[#15181e]/95 px-3.5 py-2 text-xs shadow-xl backdrop-blur-sm">
               <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
@@ -173,7 +180,9 @@ export function ViewportContextBar() {
                   if (!targetBody) return;
                   updateFeature(pickingFeature.id, {
                     targetBodyId: targetBody.id,
-                    selectionMode: 'edges',
+                    ...(pickingFeature.type === 'modify-fillet'
+                      ? {}
+                      : { selectionMode: 'edges' }),
                     edgeIndices: targetBody.edgeInfos.map((e) => e.edgeIndex),
                   });
                 }}
@@ -204,31 +213,50 @@ export function ViewportContextBar() {
         )}
 
       {/* Top-Center Live Rollback Face-Picking Banner */}
-      {pickingFaceFeature &&
-        (pickingFaceFeature.type === 'shell' ||
-          pickingFaceFeature.type === 'draft') && (
+      {pickingFaceFeature && (
           <div className="pointer-events-none absolute top-3 left-1/2 z-30 -translate-x-1/2">
             <div className="pointer-events-auto flex items-center gap-2.5 rounded-lg border border-cyan-500/45 bg-[#15181e]/95 px-3.5 py-2 text-xs shadow-xl backdrop-blur-sm">
               <span className="h-2 w-2 rounded-full bg-cyan-400 animate-pulse" />
               <span className="text-slate-200">
-                Picking faces for{' '}
+                Picking face{pickingFaceFeature.type === 'replace-face' || pickingFaceFeature.type === 'decal' ? '' : 's'} for{' '}
                 <strong className="text-cyan-300">
                   {pickingFaceFeature.name}
                 </strong>{' '}
                 <span className="text-slate-400 tabular-nums">
-                  ({pickingFaceFeature.faceIndices.length} selected)
+                  {pickingFaceFeature.type === 'replace-face' ||
+                  pickingFaceFeature.type === 'decal'
+                    ? `(Face #${pickingFaceFeature.faceIndex + 1})`
+                    : pickingFaceFeature.type === 'face-blend'
+                      ? `(${pickingFaceFeature.faceIndicesA.length} selected)`
+                      : 'faceIndices' in pickingFaceFeature
+                        ? `(${pickingFaceFeature.faceIndices.length} selected)`
+                        : ''}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() =>
-                  updateFeature(pickingFaceFeature.id, { faceIndices: [] })
-                }
-                disabled={pickingFaceFeature.faceIndices.length === 0}
-                className="rounded border border-[#2a303c] bg-[#1c2029] px-2 py-1 text-[11px] text-slate-300 hover:text-white disabled:opacity-40 cursor-pointer"
-              >
-                Clear
-              </button>
+              {pickingFaceFeature.type !== 'replace-face' &&
+                pickingFaceFeature.type !== 'decal' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateFeature(
+                        pickingFaceFeature.id,
+                        pickingFaceFeature.type === 'face-blend'
+                          ? { faceIndicesA: [] }
+                          : { faceIndices: [] },
+                      )
+                    }
+                    disabled={
+                      pickingFaceFeature.type === 'face-blend'
+                        ? pickingFaceFeature.faceIndicesA.length === 0
+                        : 'faceIndices' in pickingFaceFeature
+                          ? pickingFaceFeature.faceIndices.length === 0
+                          : true
+                    }
+                    className="rounded border border-[#2a303c] bg-[#1c2029] px-2 py-1 text-[11px] text-slate-300 hover:text-white disabled:opacity-40 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={stopPickingFacesForFeature}

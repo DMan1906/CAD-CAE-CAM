@@ -1228,6 +1228,12 @@ function SketchInspector({
   const deleteSketchEntity = useCadStore((s) => s.deleteSketchEntity);
   const upsertSketchDimension = useCadStore((s) => s.upsertSketchDimension);
   const deleteSketchDimension = useCadStore((s) => s.deleteSketchDimension);
+  const updateSketchImageOverlay = useCadStore(
+    (s) => s.updateSketchImageOverlay,
+  );
+  const deleteSketchImageOverlay = useCadStore(
+    (s) => s.deleteSketchImageOverlay,
+  );
 
   const [solverDiag, setSolverDiag] = useState<SolverDiagnostics | null>(null);
 
@@ -1551,6 +1557,114 @@ function SketchInspector({
           </div>
         )}
       </section>
+
+      {(sketch.referenceImages ?? []).length > 0 && (
+        <>
+          <div className="h-px bg-[#2a303c]" />
+          <section className="space-y-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Reference Images ({(sketch.referenceImages ?? []).length})
+            </div>
+            <div className="space-y-2">
+              {(sketch.referenceImages ?? []).map((img) => (
+                <div
+                  key={img.id}
+                  className="space-y-1.5 rounded border border-[#2a303c] bg-[#0f1115] p-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[11px] font-medium text-sky-300">
+                      {img.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => deleteSketchImageOverlay(sketch.id, img.id)}
+                      className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-400">
+                    <label className="flex flex-col gap-0.5">
+                      <span>Width (mm)</span>
+                      <input
+                        type="number"
+                        min={5}
+                        step={2}
+                        value={img.width}
+                        onChange={(e) =>
+                          updateSketchImageOverlay(sketch.id, img.id, {
+                            width: Math.max(5, parseFloat(e.target.value) || 5),
+                          })
+                        }
+                        className="rounded border border-[#2a303c] bg-[#15181e] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span>Height (mm)</span>
+                      <input
+                        type="number"
+                        min={5}
+                        step={2}
+                        value={img.height}
+                        onChange={(e) =>
+                          updateSketchImageOverlay(sketch.id, img.id, {
+                            height: Math.max(5, parseFloat(e.target.value) || 5),
+                          })
+                        }
+                        className="rounded border border-[#2a303c] bg-[#15181e] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span>Center X</span>
+                      <input
+                        type="number"
+                        step={2}
+                        value={img.cx}
+                        onChange={(e) =>
+                          updateSketchImageOverlay(sketch.id, img.id, {
+                            cx: parseFloat(e.target.value) || 0,
+                          })
+                        }
+                        className="rounded border border-[#2a303c] bg-[#15181e] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span>Center Y</span>
+                      <input
+                        type="number"
+                        step={2}
+                        value={img.cy}
+                        onChange={(e) =>
+                          updateSketchImageOverlay(sketch.id, img.id, {
+                            cy: parseFloat(e.target.value) || 0,
+                          })
+                        }
+                        className="rounded border border-[#2a303c] bg-[#15181e] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+                      />
+                    </label>
+                  </div>
+                  <label className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                    <span>Opacity</span>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={img.opacity ?? 0.55}
+                      onChange={(e) =>
+                        updateSketchImageOverlay(sketch.id, img.id, {
+                          opacity: parseFloat(e.target.value) || 0.55,
+                        })
+                      }
+                      className="h-1 flex-1 cursor-pointer accent-sky-500"
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 }

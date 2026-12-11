@@ -108,6 +108,47 @@ export function SurfaceInspector({ feature }: { feature: SurfaceFeature }) {
         </>
       )}
 
+      {feature.mode === 'move-boundary' && (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Boundary Extension (mm)</span>
+          <input
+            type="number"
+            step={0.5}
+            value={feature.extensionMm ?? 2}
+            onFocus={snapshotForUndo}
+            onChange={(e) =>
+              updateFeature(
+                feature.id,
+                { extensionMm: parseFloat(e.target.value) || 0 },
+                { recordHistory: false },
+              )
+            }
+            className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+          />
+        </label>
+      )}
+
+      {feature.mode === 'constrained' && (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Surface Thickness (mm)</span>
+          <input
+            type="number"
+            min={0.2}
+            step={0.2}
+            value={feature.thicknessMm}
+            onFocus={snapshotForUndo}
+            onChange={(e) =>
+              updateFeature(
+                feature.id,
+                { thicknessMm: Math.max(0.2, parseFloat(e.target.value) || 0.2) },
+                { recordHistory: false },
+              )
+            }
+            className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+          />
+        </label>
+      )}
+
       {feature.mode !== 'offset' && sketches.length > 0 && (
         <div className="space-y-1.5">
           <div className="text-[10px] uppercase tracking-wider text-slate-500">
@@ -117,10 +158,9 @@ export function SurfaceInspector({ feature }: { feature: SurfaceFeature }) {
             value={feature.sketchIds[0] ?? ''}
             onChange={(e) =>
               updateFeature(feature.id, {
-                sketchIds:
-                  feature.mode === 'ruled' && feature.sketchIds[1]
-                    ? [e.target.value, feature.sketchIds[1]]
-                    : [e.target.value],
+                sketchIds: feature.sketchIds[1]
+                  ? [e.target.value, feature.sketchIds[1]]
+                  : [e.target.value],
               })
             }
             className="h-7 w-full rounded border border-[#2a303c] bg-[#0f1115] px-2 text-[11px] text-slate-200"
@@ -131,6 +171,28 @@ export function SurfaceInspector({ feature }: { feature: SurfaceFeature }) {
               </option>
             ))}
           </select>
+          {(feature.mode === 'ruled' ||
+            feature.mode === 'boundary' ||
+            feature.mode === 'mutual-trim') && (
+            <select
+              value={feature.sketchIds[1] ?? feature.sketchIds[0] ?? ''}
+              onChange={(e) =>
+                updateFeature(feature.id, {
+                  sketchIds: [
+                    feature.sketchIds[0] ?? sketches[0]?.id ?? '',
+                    e.target.value,
+                  ],
+                })
+              }
+              className="h-7 w-full rounded border border-[#2a303c] bg-[#0f1115] px-2 text-[11px] text-slate-200"
+            >
+              {sketches.map((sk) => (
+                <option key={sk.id} value={sk.id}>
+                  2nd: {sk.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       )}
     </div>
@@ -195,9 +257,162 @@ export function Curve3DInspector({ feature }: { feature: Curve3DFeature }) {
           className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
         />
       </label>
+      {(feature.mode === 'offset' ||
+        feature.mode === 'composite' ||
+        feature.mode === 'trim') && (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Curve Offset (mm)</span>
+          <input
+            type="number"
+            step={0.5}
+            value={feature.offsetMm ?? 2}
+            onFocus={snapshotForUndo}
+            onChange={(e) =>
+              updateFeature(
+                feature.id,
+                { offsetMm: parseFloat(e.target.value) || 0 },
+                { recordHistory: false },
+              )
+            }
+            className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+          />
+        </label>
+      )}
+      {feature.mode === 'trim' && (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-0.5 text-[10px] text-slate-400">
+            <span>t Start</span>
+            <input
+              type="number"
+              min={0}
+              max={0.95}
+              step={0.05}
+              value={feature.tStart ?? 0}
+              onFocus={snapshotForUndo}
+              onChange={(e) =>
+                updateFeature(
+                  feature.id,
+                  { tStart: Math.max(0, Math.min(0.95, parseFloat(e.target.value) || 0)) },
+                  { recordHistory: false },
+                )
+              }
+              className="rounded border border-[#2a303c] bg-[#0f1115] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+          <label className="flex flex-col gap-0.5 text-[10px] text-slate-400">
+            <span>t End</span>
+            <input
+              type="number"
+              min={0.05}
+              max={1}
+              step={0.05}
+              value={feature.tEnd ?? 1}
+              onFocus={snapshotForUndo}
+              onChange={(e) =>
+                updateFeature(
+                  feature.id,
+                  { tEnd: Math.max(0.05, Math.min(1, parseFloat(e.target.value) || 1)) },
+                  { recordHistory: false },
+                )
+              }
+              className="rounded border border-[#2a303c] bg-[#0f1115] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+        </div>
+      )}
+      {feature.mode === 'isocline' && (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Draft Angle (°)</span>
+          <input
+            type="number"
+            min={0}
+            max={85}
+            step={1}
+            value={feature.draftAngleDeg ?? 5}
+            onFocus={snapshotForUndo}
+            onChange={(e) =>
+              updateFeature(
+                feature.id,
+                { draftAngleDeg: Math.max(0, Math.min(85, parseFloat(e.target.value) || 0)) },
+                { recordHistory: false },
+              )
+            }
+            className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+          />
+        </label>
+      )}
+      {feature.mode === 'isoparametric' && (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>UV Parameter (0..1)</span>
+          <input
+            type="number"
+            min={0}
+            max={1}
+            step={0.05}
+            value={feature.uvParam ?? 0.5}
+            onFocus={snapshotForUndo}
+            onChange={(e) =>
+              updateFeature(
+                feature.id,
+                { uvParam: Math.max(0, Math.min(1, parseFloat(e.target.value) || 0.5)) },
+                { recordHistory: false },
+              )
+            }
+            className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+          />
+        </label>
+      )}
+      {(feature.mode === 'projected' || feature.mode === 'intersection') && (
+        <label className="flex items-center justify-between text-[11px] text-slate-300">
+          <span>Projection Radius (mm)</span>
+          <input
+            type="number"
+            min={2}
+            step={1}
+            value={feature.cylinderRadius ?? 20}
+            onFocus={snapshotForUndo}
+            onChange={(e) =>
+              updateFeature(
+                feature.id,
+                { cylinderRadius: Math.max(2, parseFloat(e.target.value) || 20) },
+                { recordHistory: false },
+              )
+            }
+            className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+          />
+        </label>
+      )}
       <div className="space-y-1">
-        <div className="text-[10px] uppercase tracking-wider text-slate-500">
-          3D Points ({feature.points.length})
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] uppercase tracking-wider text-slate-500">
+            3D Points ({feature.points.length})
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const last = feature.points[feature.points.length - 1] ?? [0, 0, 0];
+                updateFeature(feature.id, {
+                  points: [...feature.points, [last[0] + 10, last[1], last[2] + 5]],
+                });
+              }}
+              className="rounded border border-[#2a303c] bg-[#1c2029] px-1.5 py-0.5 text-[10px] text-emerald-300 hover:text-white cursor-pointer"
+            >
+              + Pt
+            </button>
+            <button
+              type="button"
+              disabled={feature.points.length <= 2}
+              onClick={() =>
+                updateFeature(feature.id, {
+                  points: feature.points.slice(0, -1),
+                })
+              }
+              className="rounded border border-[#2a303c] bg-[#1c2029] px-1.5 py-0.5 text-[10px] text-rose-300 hover:text-white disabled:opacity-40 cursor-pointer"
+            >
+              - Pt
+            </button>
+          </div>
         </div>
         {feature.points.map((pt, idx) => (
           <div key={idx} className="grid grid-cols-3 gap-1">
@@ -447,6 +662,27 @@ export function FrameInspector({ feature }: { feature: FrameFeature }) {
           className="h-3.5 w-3.5 rounded accent-amber-500 cursor-pointer"
         />
       </label>
+      <div className="space-y-1">
+        <div className="text-[10px] uppercase tracking-wider text-slate-500">
+          Joint Trim Mode
+        </div>
+        <div className="grid grid-cols-4 gap-1">
+          {(['none', 'miter', 'butt', 'trim-to-face'] as const).map((tm) => (
+            <button
+              key={tm}
+              type="button"
+              onClick={() => updateFeature(feature.id, { trimMode: tm })}
+              className={`rounded border py-0.5 text-[9px] font-medium cursor-pointer ${
+                (feature.trimMode ?? 'none') === tm
+                  ? 'border-amber-400/60 bg-amber-600/25 text-amber-200'
+                  : 'border-[#2a303c] bg-[#0f1115] text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {tm === 'trim-to-face' ? 'to-face' : tm}
+            </button>
+          ))}
+        </div>
+      </div>
       {cutBody && (
         <div className="rounded border border-[#2a303c] bg-[#0f1115] px-2.5 py-1.5 text-[10px] text-amber-300 flex justify-between">
           <span className="text-slate-400">Cut List Tag</span>
@@ -610,6 +846,72 @@ export function SheetMetalInspector({
             className="accent-emerald-500"
           />
         </label>
+        {feature.subMode === 'jog' && (
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Jog Height (mm)</span>
+            <input
+              type="number"
+              min={1}
+              step={1}
+              value={feature.jogHeightMm ?? 8}
+              onFocus={snapshotForUndo}
+              onChange={(e) =>
+                updateFeature(
+                  feature.id,
+                  { jogHeightMm: Math.max(1, parseFloat(e.target.value) || 8) },
+                  { recordHistory: false },
+                )
+              }
+              className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+        )}
+        {feature.subMode === 'bend-relief' && (
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Bend Relief (mm)</span>
+            <input
+              type="number"
+              min={0.5}
+              step={0.5}
+              value={feature.bendReliefMm ?? 2}
+              onFocus={snapshotForUndo}
+              onChange={(e) =>
+                updateFeature(
+                  feature.id,
+                  { bendReliefMm: Math.max(0.5, parseFloat(e.target.value) || 2) },
+                  { recordHistory: false },
+                )
+              }
+              className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+        )}
+        {feature.subMode === 'flex-pcb' && (
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Copper Flex Layers</span>
+            <input
+              type="number"
+              min={1}
+              max={8}
+              step={1}
+              value={feature.flexLayers ?? 2}
+              onFocus={snapshotForUndo}
+              onChange={(e) =>
+                updateFeature(
+                  feature.id,
+                  { flexLayers: Math.max(1, Math.min(8, parseInt(e.target.value, 10) || 2)) },
+                  { recordHistory: false },
+                )
+              }
+              className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+        )}
+        {feature.finished && (
+          <div className="rounded border border-emerald-500/40 bg-emerald-600/15 px-2 py-1 text-[10px] font-medium text-emerald-300">
+            Finished &amp; Locked Flat Pattern
+          </div>
+        )}
       </div>
       <div className="rounded border border-cyan-500/30 bg-[#0f1115] p-2 text-[10px] space-y-1 tabular-nums">
         <div className="flex justify-between">
@@ -846,6 +1148,17 @@ export function DirectEditFeatureInspector({
 }) {
   const updateFeature = useCadStore((s) => s.updateFeature);
   const snapshotForUndo = useCadStore((s) => s.snapshotForUndo);
+  const sketches = useCadStore((s) =>
+    s.history.present.features.filter((f): f is SketchFeature => f.type === 'sketch'),
+  );
+  const pickingFacesForFeatureId = useCadStore((s) => s.pickingFacesForFeatureId);
+  const startPickingFacesForFeature = useCadStore((s) => s.startPickingFacesForFeature);
+  const stopPickingFacesForFeature = useCadStore((s) => s.stopPickingFacesForFeature);
+  const pickingEdgesForFeatureId = useCadStore((s) => s.pickingEdgesForFeatureId);
+  const startPickingEdgesForFeature = useCadStore((s) => s.startPickingEdgesForFeature);
+  const stopPickingEdgesForFeature = useCadStore((s) => s.stopPickingEdgesForFeature);
+  const isPickingFaces = pickingFacesForFeatureId === feature.id;
+  const isPickingEdges = pickingEdgesForFeatureId === feature.id;
 
   return (
     <div className="space-y-2.5">
@@ -853,23 +1166,70 @@ export function DirectEditFeatureInspector({
         Direct / Detailing Feature ({feature.type})
       </div>
       {feature.type === 'face-blend' && (
-        <label className="flex items-center justify-between text-[11px] text-slate-300">
-          <span>Blend Radius (mm)</span>
-          <input
-            type="number"
-            min={0.2}
-            step={0.5}
-            value={feature.radius}
-            onFocus={snapshotForUndo}
-            onChange={(e) =>
-              updateFeature(feature.id, { radius: Math.max(0.2, parseFloat(e.target.value) || 0.2) }, { recordHistory: false })
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              isPickingFaces
+                ? stopPickingFacesForFeature()
+                : startPickingFacesForFeature(feature.id)
             }
-            className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
-          />
-        </label>
+            className="w-full rounded border border-cyan-500/40 bg-cyan-600/15 py-1.5 text-[11px] font-medium text-cyan-200 hover:bg-cyan-600/30 cursor-pointer"
+          >
+            {isPickingFaces
+              ? `Done Picking Faces (${feature.faceIndicesA.length})`
+              : `Pick Blend Faces (${feature.faceIndicesA.length})`}
+          </button>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Blend Radius (mm)</span>
+            <input
+              type="number"
+              min={0.2}
+              step={0.5}
+              value={feature.radius}
+              onFocus={snapshotForUndo}
+              onChange={(e) =>
+                updateFeature(feature.id, { radius: Math.max(0.2, parseFloat(e.target.value) || 0.2) }, { recordHistory: false })
+              }
+              className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+        </>
       )}
       {feature.type === 'wrap' && (
         <>
+          {sketches.length > 0 && (
+            <label className="flex items-center justify-between text-[11px] text-slate-300">
+              <span>Sketch</span>
+              <select
+                value={feature.sketchId}
+                onChange={(e) => updateFeature(feature.id, { sketchId: e.target.value })}
+                className="h-7 w-32 rounded border border-[#2a303c] bg-[#0f1115] px-2 text-[11px] text-slate-200"
+              >
+                {sketches.map((sk) => (
+                  <option key={sk.id} value={sk.id}>
+                    {sk.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="grid grid-cols-3 gap-1">
+            {(['new', 'union', 'cut'] as const).map((op) => (
+              <button
+                key={op}
+                type="button"
+                onClick={() => updateFeature(feature.id, { operation: op })}
+                className={`rounded border py-1 text-[10px] font-medium uppercase cursor-pointer ${
+                  feature.operation === op
+                    ? 'border-cyan-400/60 bg-cyan-600/25 text-cyan-200'
+                    : 'border-[#2a303c] bg-[#0f1115] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {op}
+              </button>
+            ))}
+          </div>
           <label className="flex items-center justify-between text-[11px] text-slate-300">
             <span>Cylinder Radius (mm)</span>
             <input
@@ -901,18 +1261,131 @@ export function DirectEditFeatureInspector({
         </>
       )}
       {feature.type === 'decal' && (
-        <label className="flex items-center justify-between text-[11px] text-slate-300">
-          <span>Decal Label</span>
-          <input
-            type="text"
-            value={feature.label}
-            onChange={(e) => updateFeature(feature.id, { label: e.target.value })}
-            className="w-28 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-[11px] text-slate-100"
-          />
-        </label>
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              isPickingFaces
+                ? stopPickingFacesForFeature()
+                : startPickingFacesForFeature(feature.id)
+            }
+            className="w-full rounded border border-emerald-500/40 bg-emerald-600/15 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-600/30 cursor-pointer"
+          >
+            {isPickingFaces
+              ? `Done Picking Face (#${feature.faceIndex + 1})`
+              : `Pick Target Face (#${feature.faceIndex + 1})`}
+          </button>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Decal Label</span>
+            <input
+              type="text"
+              value={feature.label}
+              onChange={(e) => updateFeature(feature.id, { label: e.target.value })}
+              className="w-28 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-[11px] text-slate-100"
+            />
+          </label>
+          <div className="grid grid-cols-3 gap-1.5">
+            <label className="flex flex-col gap-0.5 text-[10px] text-slate-400">
+              <span>W (mm)</span>
+              <input
+                type="number"
+                min={2}
+                step={2}
+                value={feature.width}
+                onFocus={snapshotForUndo}
+                onChange={(e) =>
+                  updateFeature(
+                    feature.id,
+                    { width: Math.max(2, parseFloat(e.target.value) || 2) },
+                    { recordHistory: false },
+                  )
+                }
+                className="rounded border border-[#2a303c] bg-[#0f1115] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+              />
+            </label>
+            <label className="flex flex-col gap-0.5 text-[10px] text-slate-400">
+              <span>H (mm)</span>
+              <input
+                type="number"
+                min={2}
+                step={2}
+                value={feature.height}
+                onFocus={snapshotForUndo}
+                onChange={(e) =>
+                  updateFeature(
+                    feature.id,
+                    { height: Math.max(2, parseFloat(e.target.value) || 2) },
+                    { recordHistory: false },
+                  )
+                }
+                className="rounded border border-[#2a303c] bg-[#0f1115] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+              />
+            </label>
+            <label className="flex flex-col gap-0.5 text-[10px] text-slate-400">
+              <span>Rot (°)</span>
+              <input
+                type="number"
+                step={15}
+                value={feature.rotationDeg ?? 0}
+                onFocus={snapshotForUndo}
+                onChange={(e) =>
+                  updateFeature(
+                    feature.id,
+                    { rotationDeg: parseFloat(e.target.value) || 0 },
+                    { recordHistory: false },
+                  )
+                }
+                className="rounded border border-[#2a303c] bg-[#0f1115] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+              />
+            </label>
+          </div>
+          <div className="flex items-center justify-between gap-2 text-[10px]">
+            <label className="flex-1 rounded border border-[#2a303c] bg-[#1c2029] px-2 py-1 text-center text-slate-200 hover:border-emerald-500/40 cursor-pointer">
+              {feature.imageDataUrl ? 'Replace Image…' : 'Upload Decal Image…'}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') {
+                      updateFeature(feature.id, { imageDataUrl: reader.result });
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                }}
+              />
+            </label>
+            {feature.imageDataUrl && (
+              <button
+                type="button"
+                onClick={() => updateFeature(feature.id, { imageDataUrl: undefined })}
+                className="rounded border border-rose-500/40 bg-rose-600/15 px-2 py-1 text-rose-300 hover:bg-rose-600/30 cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </>
       )}
       {feature.type === 'modify-fillet' && (
         <>
+          <button
+            type="button"
+            onClick={() =>
+              isPickingEdges
+                ? stopPickingEdgesForFeature()
+                : startPickingEdgesForFeature(feature.id)
+            }
+            className="w-full rounded border border-amber-500/40 bg-amber-600/15 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-600/30 cursor-pointer"
+          >
+            {isPickingEdges
+              ? `Done Picking Edges (${feature.edgeIndices.length})`
+              : `Pick Edges (${feature.edgeIndices.length})`}
+          </button>
           <label className="flex items-center justify-between text-[11px] text-slate-300">
             <span>New Radius (mm)</span>
             <input
@@ -939,30 +1412,76 @@ export function DirectEditFeatureInspector({
         </>
       )}
       {feature.type === 'delete-face' && (
-        <label className="flex items-center justify-between text-[11px] text-slate-300">
-          <span>Heal Surrounding Faces</span>
-          <input
-            type="checkbox"
-            checked={feature.heal}
-            onChange={(e) => updateFeature(feature.id, { heal: e.target.checked })}
-            className="accent-cyan-500"
-          />
-        </label>
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              isPickingFaces
+                ? stopPickingFacesForFeature()
+                : startPickingFacesForFeature(feature.id)
+            }
+            className="w-full rounded border border-rose-500/40 bg-rose-600/15 py-1.5 text-[11px] font-medium text-rose-200 hover:bg-rose-600/30 cursor-pointer"
+          >
+            {isPickingFaces
+              ? `Done Picking Faces (${feature.faceIndices.length})`
+              : `Pick Faces to Delete (${feature.faceIndices.length})`}
+          </button>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Heal Surrounding Faces</span>
+            <input
+              type="checkbox"
+              checked={feature.heal}
+              onChange={(e) => updateFeature(feature.id, { heal: e.target.checked })}
+              className="accent-cyan-500"
+            />
+          </label>
+        </>
       )}
       {feature.type === 'replace-face' && (
-        <label className="flex items-center justify-between text-[11px] text-slate-300">
-          <span>Replacement Offset (mm)</span>
-          <input
-            type="number"
-            step={1}
-            value={feature.offsetMm}
-            onFocus={snapshotForUndo}
-            onChange={(e) =>
-              updateFeature(feature.id, { offsetMm: parseFloat(e.target.value) || 0 }, { recordHistory: false })
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              isPickingFaces
+                ? stopPickingFacesForFeature()
+                : startPickingFacesForFeature(feature.id)
             }
-            className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
-          />
-        </label>
+            className="w-full rounded border border-cyan-500/40 bg-cyan-600/15 py-1.5 text-[11px] font-medium text-cyan-200 hover:bg-cyan-600/30 cursor-pointer"
+          >
+            {isPickingFaces
+              ? `Done Picking Face (#${feature.faceIndex + 1})`
+              : `Pick Face to Replace (#${feature.faceIndex + 1})`}
+          </button>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Reference Plane</span>
+            <select
+              value={feature.planeId}
+              onChange={(e) =>
+                updateFeature(feature.id, {
+                  planeId: e.target.value as ReplaceFaceFeature['planeId'],
+                })
+              }
+              className="h-7 w-24 rounded border border-[#2a303c] bg-[#0f1115] px-2 text-[11px] text-slate-200"
+            >
+              <option value="XY">XY</option>
+              <option value="XZ">XZ</option>
+              <option value="YZ">YZ</option>
+            </select>
+          </label>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Replacement Offset (mm)</span>
+            <input
+              type="number"
+              step={1}
+              value={feature.offsetMm}
+              onFocus={snapshotForUndo}
+              onChange={(e) =>
+                updateFeature(feature.id, { offsetMm: parseFloat(e.target.value) || 0 }, { recordHistory: false })
+              }
+              className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
+            />
+          </label>
+        </>
       )}
     </div>
   );
@@ -975,6 +1494,7 @@ export function DerivedAndTagInspector({
   feature: DerivedFeature | TagProfileFeature;
 }) {
   const updateFeature = useCadStore((s) => s.updateFeature);
+  const snapshotForUndo = useCadStore((s) => s.snapshotForUndo);
   return (
     <div className="space-y-2.5">
       <div className="rounded border border-indigo-500/30 bg-indigo-600/10 p-2 text-[11px] font-medium text-indigo-200">
@@ -995,6 +1515,22 @@ export function DerivedAndTagInspector({
             <option value="lib-plate">Cover Plate</option>
             <option value="lib-spacer">Spacer Ring</option>
           </select>
+          <div className="grid grid-cols-3 gap-1">
+            {(['new', 'union', 'cut'] as const).map((op) => (
+              <button
+                key={op}
+                type="button"
+                onClick={() => updateFeature(feature.id, { operation: op })}
+                className={`rounded border py-1 text-[10px] font-medium uppercase cursor-pointer ${
+                  feature.operation === op
+                    ? 'border-indigo-400/60 bg-indigo-600/25 text-indigo-200'
+                    : 'border-[#2a303c] bg-[#0f1115] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {op}
+              </button>
+            ))}
+          </div>
           <label className="flex items-center justify-between text-[11px] text-slate-300">
             <span>Scale</span>
             <input
@@ -1002,23 +1538,79 @@ export function DerivedAndTagInspector({
               min={0.2}
               step={0.1}
               value={feature.scale}
+              onFocus={snapshotForUndo}
               onChange={(e) =>
-                updateFeature(feature.id, { scale: Math.max(0.2, parseFloat(e.target.value) || 1) })
+                updateFeature(
+                  feature.id,
+                  { scale: Math.max(0.2, parseFloat(e.target.value) || 1) },
+                  { recordHistory: false },
+                )
               }
               className="w-20 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-right text-[11px] text-slate-100"
             />
           </label>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { key: 'offsetX', label: 'X' },
+                { key: 'offsetY', label: 'Y' },
+                { key: 'offsetZ', label: 'Z' },
+              ] as const
+            ).map((ax) => (
+              <label key={ax.key} className="flex flex-col gap-0.5 text-[10px] text-slate-400">
+                <span>Offset {ax.label}</span>
+                <input
+                  type="number"
+                  step={2}
+                  value={feature[ax.key]}
+                  onFocus={snapshotForUndo}
+                  onChange={(e) =>
+                    updateFeature(
+                      feature.id,
+                      { [ax.key]: parseFloat(e.target.value) || 0 },
+                      { recordHistory: false },
+                    )
+                  }
+                  className="rounded border border-[#2a303c] bg-[#0f1115] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+                />
+              </label>
+            ))}
+          </div>
         </>
       ) : (
-        <label className="flex items-center justify-between text-[11px] text-slate-300">
-          <span>Profile Standard</span>
-          <input
-            type="text"
-            value={feature.profileName}
-            onChange={(e) => updateFeature(feature.id, { profileName: e.target.value })}
-            className="w-28 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-[11px] text-slate-100"
-          />
-        </label>
+        <>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Standard</span>
+            <select
+              value={feature.standard}
+              onChange={(e) => updateFeature(feature.id, { standard: e.target.value })}
+              className="h-7 w-28 rounded border border-[#2a303c] bg-[#0f1115] px-2 text-[11px] text-slate-200"
+            >
+              <option value="AISC">AISC</option>
+              <option value="DIN">DIN</option>
+              <option value="ISO">ISO</option>
+              <option value="Metric">Metric</option>
+            </select>
+          </label>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Profile Standard</span>
+            <input
+              type="text"
+              value={feature.profileName}
+              onChange={(e) => updateFeature(feature.id, { profileName: e.target.value })}
+              className="w-28 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-[11px] text-slate-100"
+            />
+          </label>
+          <label className="flex items-center justify-between text-[11px] text-slate-300">
+            <span>Material</span>
+            <input
+              type="text"
+              value={feature.material}
+              onChange={(e) => updateFeature(feature.id, { material: e.target.value })}
+              className="w-28 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-[11px] text-slate-100"
+            />
+          </label>
+        </>
       )}
     </div>
   );

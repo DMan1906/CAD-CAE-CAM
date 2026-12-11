@@ -14,6 +14,17 @@ export function StatusBar() {
   const bodies = useCadStore((s) => s.bodies);
   const features = useCadStore((s) => s.history.present.features);
   const partMaterialId = useCadStore((s) => s.partMaterialId);
+  const projectName = useCadStore((s) => s.projectName);
+  const workspaceTabs = useCadStore((s) => s.workspaceTabs);
+  const activeTabId = useCadStore((s) => s.activeTabId);
+  const lastSavedAt = useCadStore((s) => s.lastSavedAt);
+  const activeTab = workspaceTabs.find((t) => t.id === activeTabId);
+  const savedLabel = lastSavedAt
+    ? new Date(lastSavedAt).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
 
   const assemblyInstances = useCadStore((s) => s.assembly.instances);
   const assemblyMates = useCadStore((s) => s.assembly.mates);
@@ -113,6 +124,16 @@ export function StatusBar() {
       </div>
 
       <div className="flex items-center gap-3">
+        <span className="truncate max-w-[200px] text-slate-400">
+          {projectName}
+          {activeTab ? ` • ${activeTab.name}` : ''}
+        </span>
+        {savedLabel && (
+          <span className="text-[10px] text-emerald-400/80" title="Browser autosave">
+            Saved {savedLabel}
+          </span>
+        )}
+        <span className="text-[#3a4354]">|</span>
         {studioMode === 'part' ? (
           <>
             <span>Filter: {selectionFilter.toUpperCase()}</span>

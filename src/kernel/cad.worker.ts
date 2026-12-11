@@ -9,6 +9,9 @@ import {
   type Shape3D,
 } from 'replicad';
 import {
+  isLibraryPartId,
+} from '../assembly/types';
+import {
   buildLibraryPartMeshes,
   buildLibraryPartSolid,
   detectAssemblyInterferences,
@@ -23,18 +26,25 @@ import type {
 } from './protocol';
 
 let initPromise: Promise<void> | null = null;
-let cachedSolids: ActiveBodyRecord[] = [];
+let activeTabId = 'part-studio-1';
+const cachedSolidsByTab = new Map<string, ActiveBodyRecord[]>();
 const importedShapesById = new Map<string, Shape3D>();
 
-function clearCachedSolids() {
-  for (const record of cachedSolids) {
+function clearTabSolids(tabId: string) {
+  const prev = cachedSolidsByTab.get(tabId);
+  if (!prev) return;
+  for (const record of prev) {
     try {
       record.shape.delete();
     } catch {
       // Ignore already disposed OC wrappers
     }
   }
-  cachedSolids = [];
+  cachedSolidsByTab.delete(tabId);
+}
+
+function getActiveTabSolids(): ActiveBodyRecord[] {
+  return cachedSolidsByTab.get(activeTabId) ?? cachedSolidsByTab.get('part-studio-1') ?? [];
 }
 
 async function ensureOpenCascadeReady(): Promise<number> {
@@ -98,11 +108,12 @@ async function handleExport(
   format: 'step' | 'stl',
   filename: string,
 ) {
-  if (cachedSolids.length === 0) {
+  const activeSolids = getActiveTabSolids();
+  if (activeSolids.length === 0) {
     throw new Error('Cannot export: no active solid bodies in the Part Studio.');
   }
 
-  const blob = await exportShapesBlob(cachedSolids, format);
+  const blob = await exportShapesBlob(activeSolids, format);
   const buffer = await blob.arrayBuffer();
   post(
     {
@@ -134,14 +145,16 @@ async function handleExportAssembly(
 
   try {
     for (const inst of instances) {
-      if (inst.partId === 'part-studio-1') {
-        for (let bIdx = 0; bIdx < cachedSolids.length; bIdx++) {
-          const base = cachedSolids[bIdx];
+      if (!isLibraryPartId(inst.partId)) {
+        const partSolids =
+          cachedSolidsByTab.get(inst.partId) ?? getActiveTabSolids();
+        for (let bIdx = 0; bIdx < partSolids.length; bIdx++) {
+          const base = partSolids[bIdx];
           const moved = transformShapeByMatrix4(base.shape, inst.transform);
           transformedRecords.push({
             shape: moved,
             name:
-              cachedSolids.length === 1
+              partSolids.length === 1
                 ? inst.name
                 : `${inst.name} (${base.name})`,
             color: inst.color || base.color,
@@ -215,7 +228,9 @@ self.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
 
     if (msg.type === 'REGENERATE') {
       const t0 = performance.now();
-      clearCachedSolids();
+      const targetTabId = msg.tabId ?? 'part-studio-1';
+      activeTabId = targetTabId;
+      clearTabSolids(targetTabId);
       const result = evaluateFeatureTree(
         msg.features,
         msg.globalVariables,
@@ -223,7 +238,7 @@ self.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
         msg.stopBeforeFeatureId,
         importedShapesById,
       );
-      cachedSolids = result.solids;
+      cachedSolidsByTab.set(targetTabId, result.solids);
 
       post({
         type: 'REGENERATED',
@@ -279,8 +294,9 @@ self.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
       const libTempShapes: Shape3D[] = [];
       try {
         const pairs = detectAssemblyInterferences(msg.instances, (partId) => {
-          if (partId === 'part-studio-1') {
-            return cachedSolids[0]?.shape ?? null;
+          if (!isLibraryPartId(partId)) {
+            const tabSolids = cachedSolidsByTab.get(partId) ?? getActiveTabSolids();
+            return tabSolids[0]?.shape ?? null;
           }
           const rec = buildLibraryPartSolid(partId);
           libTempShapes.push(rec.shape);

@@ -62,6 +62,8 @@ import { RenderStudioModal } from '../panels/RenderStudioModal';
 export function TopToolbar() {
   const studioMode = useCadStore((s) => s.studioMode);
   const setStudioMode = useCadStore((s) => s.setStudioMode);
+  const workspaceTabs = useCadStore((s) => s.workspaceTabs);
+  const partStudioMeshesById = useCadStore((s) => s.partStudioMeshesById);
   const features = useCadStore((s) => s.history.present.features);
   const globalVariablesCount = useCadStore(
     (s) => s.history.present.globalVariables.length,
@@ -142,6 +144,7 @@ export function TopToolbar() {
 
   const assemblyInstances = useCadStore((s) => s.assembly.instances);
   const assemblyPatterns = useCadStore((s) => s.assembly.patterns);
+  const assemblyMirrors = useCadStore((s) => s.assembly.mirrors ?? []);
   const explodeConfig = useCadStore((s) => s.assembly.explode);
   const showBomPanel = useCadStore((s) => s.showBomPanel);
   const solvedAssemblyTransforms = useCadStore(
@@ -254,19 +257,21 @@ export function TopToolbar() {
   const activeAssemblyInstances = assemblyInstances.filter((i) => !i.suppressed);
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
-    const lower = file.name.toLowerCase();
-    const format: ExportFormat = lower.endsWith('.stl') ? 'stl' : 'step';
-    const importId = `imp-${Date.now().toString(36)}`;
+    if (files.length === 0) return;
     setImportingCad(true);
     try {
-      const buffer = await file.arrayBuffer();
-      await cadClient.importCadFile(importId, file.name, format, buffer);
-      addImportedBody(importId, file.name, format);
+      for (const file of files) {
+        const lower = file.name.toLowerCase();
+        const format: ExportFormat = lower.endsWith('.stl') ? 'stl' : 'step';
+        const importId = `imp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+        const buffer = await file.arrayBuffer();
+        await cadClient.importCadFile(importId, file.name, format, buffer);
+        addImportedBody(importId, file.name, format);
+      }
     } catch (err) {
-      console.error('Failed to import CAD file:', err);
+      console.error('Failed to import CAD file(s):', err);
     } finally {
       setImportingCad(false);
     }
@@ -281,6 +286,7 @@ export function TopToolbar() {
         assemblyInstances,
         assemblyPatterns,
         solvedAssemblyTransforms,
+        assemblyMirrors,
       );
       if (expanded.length === 0) return;
       setExportingFormat(format);
@@ -293,9 +299,10 @@ export function TopToolbar() {
             partId: item.sourceInstance.partId,
             color:
               item.sourceInstance.color ??
-              (item.sourceInstance.partId === 'part-studio-1'
-                ? bodies[0]?.color ?? '#8fa3bf'
-                : libraryMeshes[item.sourceInstance.partId]?.color ?? '#94a3b8'),
+              (partStudioMeshesById[item.sourceInstance.partId]?.[0]?.color ??
+                libraryMeshes[item.sourceInstance.partId]?.color ??
+                bodies[0]?.color ??
+                '#8fa3bf'),
             transform: item.transform,
           })),
         );
@@ -1105,14 +1112,20 @@ export function TopToolbar() {
         </div>
       ) : (
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => insertAssemblyInstance('part-studio-1')}
-            className="flex items-center gap-1 rounded border border-[#2a303c] bg-[#1c2029] px-2 py-1 text-[11px] font-medium text-slate-200 hover:border-blue-500/50 hover:text-white cursor-pointer"
-          >
-            <Plus className="h-3 w-3 text-blue-400" />
-            <span>Part Studio</span>
-          </button>
+          {workspaceTabs
+            .filter((t) => t.kind === 'part-studio')
+            .slice(0, 3)
+            .map((pt) => (
+              <button
+                key={pt.id}
+                type="button"
+                onClick={() => insertAssemblyInstance(pt.id)}
+                className="flex items-center gap-1 rounded border border-[#2a303c] bg-[#1c2029] px-2 py-1 text-[11px] font-medium text-slate-200 hover:border-blue-500/50 hover:text-white cursor-pointer"
+              >
+                <Plus className="h-3 w-3 text-blue-400" />
+                <span className="max-w-[90px] truncate">{pt.name}</span>
+              </button>
+            ))}
           {LIBRARY_PART_CATALOG.map((item) => (
             <button
               key={item.id}
@@ -1490,6 +1503,7 @@ export function TopToolbar() {
               ref={importInputRef}
               type="file"
               accept=".step,.stp,.stl"
+              multiple
               onChange={handleImportFile}
               className="hidden"
             />

@@ -219,6 +219,7 @@ class CadKernelClient {
     globalVariables: GlobalVariable[] = [],
     meshOptions?: MeshTessellationOptions,
     stopBeforeFeatureId?: string | null,
+    tabId?: string,
   ): Promise<RegenerationOutput | null> {
     const worker = this.ensureWorker();
     const requestId = this.nextRequestId++;
@@ -229,6 +230,7 @@ class CadKernelClient {
       const req: CadWorkerRequest = {
         type: 'REGENERATE',
         requestId,
+        tabId,
         features,
         globalVariables,
         stopBeforeFeatureId,

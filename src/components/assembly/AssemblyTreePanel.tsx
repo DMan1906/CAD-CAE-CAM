@@ -26,10 +26,19 @@ import { useCadStore } from '../../store/useCadStore';
 
 export function AssemblyTreePanel() {
   const instances = useCadStore((s) => s.assembly.instances);
+  const workspaceTabs = useCadStore((s) => s.workspaceTabs);
+  const partStudioTabs = workspaceTabs.filter((t) => t.kind === 'part-studio');
   const mates = useCadStore((s) => s.assembly.mates);
   const relations = useCadStore((s) => s.assembly.relations ?? []);
   const groups = useCadStore((s) => s.assembly.groups);
   const patterns = useCadStore((s) => s.assembly.patterns);
+  const mirrors = useCadStore((s) => s.assembly.mirrors ?? []);
+  const namedPositions = useCadStore((s) => s.assembly.namedPositions ?? []);
+  const assemblyFeatures = useCadStore((s) => s.assembly.assemblyFeatures ?? []);
+  const configurations = useCadStore((s) => s.assembly.configurations ?? []);
+  const activeConfigurationId = useCadStore(
+    (s) => s.assembly.activeConfigurationId,
+  );
   const mateDiagnostics = useCadStore((s) => s.mateDiagnostics);
   const selection = useCadStore((s) => s.assemblySelection);
   const setAssemblySelection = useCadStore((s) => s.setAssemblySelection);
@@ -62,6 +71,18 @@ export function AssemblyTreePanel() {
     (s) => s.toggleAssemblyPatternSuppressed,
   );
   const deleteAssemblyPattern = useCadStore((s) => s.deleteAssemblyPattern);
+  const toggleAssemblyMirrorSuppressed = useCadStore(
+    (s) => s.toggleAssemblyMirrorSuppressed,
+  );
+  const deleteAssemblyMirror = useCadStore((s) => s.deleteAssemblyMirror);
+  const toggleAssemblyFeatureSuppressed = useCadStore(
+    (s) => s.toggleAssemblyFeatureSuppressed,
+  );
+  const deleteAssemblyFeature = useCadStore((s) => s.deleteAssemblyFeature);
+  const applyNamedPosition = useCadStore((s) => s.applyNamedPosition);
+  const applyAssemblyConfiguration = useCadStore(
+    (s) => s.applyAssemblyConfiguration,
+  );
 
   const mateBadge = (type: MateType) => {
     const meta = getMateTypeMeta(type);
@@ -104,14 +125,17 @@ export function AssemblyTreePanel() {
             <span>Insert Part</span>
           </div>
           <div className="grid grid-cols-2 gap-1">
-            <button
-              type="button"
-              onClick={() => insertAssemblyInstance('part-studio-1')}
-              className="flex items-center gap-1 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-1 text-[10px] text-slate-300 hover:border-blue-500/50 hover:text-white cursor-pointer"
-            >
-              <Plus className="h-2.5 w-2.5 text-blue-400" />
-              <span className="truncate">Part Studio 1</span>
-            </button>
+            {partStudioTabs.map((pt) => (
+              <button
+                key={pt.id}
+                type="button"
+                onClick={() => insertAssemblyInstance(pt.id)}
+                className="flex items-center gap-1 rounded border border-[#2a303c] bg-[#0f1115] px-2 py-1 text-[10px] text-slate-300 hover:border-blue-500/50 hover:text-white cursor-pointer"
+              >
+                <Plus className="h-2.5 w-2.5 text-blue-400" />
+                <span className="truncate">{pt.name}</span>
+              </button>
+            ))}
             {LIBRARY_PART_CATALOG.map((item) => (
               <button
                 key={item.id}
@@ -596,6 +620,193 @@ export function AssemblyTreePanel() {
                   </div>
                 );
               })}
+            </div>
+          </section>
+        )}
+
+        {/* Mirrors */}
+        {mirrors.length > 0 && (
+          <section>
+            <div className="mb-1 flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <ChevronRight className="h-3 w-3 rotate-90" />
+              <span>Mirrors ({mirrors.length})</span>
+            </div>
+            <div className="space-y-1">
+              {mirrors.map((mir) => {
+                const isSelected =
+                  selection?.kind === 'mirror' && selection.mirrorId === mir.id;
+                return (
+                  <div
+                    key={mir.id}
+                    onClick={() =>
+                      setAssemblySelection({
+                        kind: 'mirror',
+                        mirrorId: mir.id,
+                      })
+                    }
+                    className={`group flex items-center justify-between rounded px-2 py-1.5 cursor-pointer ${
+                      isSelected
+                        ? 'bg-blue-600/20 text-white border border-blue-500/40'
+                        : 'border border-transparent text-slate-300 hover:bg-[#1c2029]'
+                    } ${mir.suppressed ? 'opacity-45' : ''}`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Copy className="h-3 w-3 shrink-0 text-purple-400" />
+                      <span className="truncate text-[11px] font-medium">
+                        {mir.name}
+                      </span>
+                      <span className="rounded bg-purple-500/15 px-1 text-[9px] text-purple-300">
+                        {mir.plane}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleAssemblyMirrorSuppressed(mir.id);
+                        }}
+                        className="rounded p-0.5 text-slate-400 hover:text-amber-300 cursor-pointer"
+                      >
+                        {mir.suppressed ? (
+                          <PlayCircle className="h-3 w-3" />
+                        ) : (
+                          <PauseCircle className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteAssemblyMirror(mir.id);
+                        }}
+                        className="rounded p-0.5 text-slate-400 hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Assembly Features */}
+        {assemblyFeatures.length > 0 && (
+          <section>
+            <div className="mb-1 flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <ChevronRight className="h-3 w-3 rotate-90" />
+              <span>Assembly Features ({assemblyFeatures.length})</span>
+            </div>
+            <div className="space-y-1">
+              {assemblyFeatures.map((af) => {
+                const isSelected =
+                  selection?.kind === 'asm-feature' &&
+                  selection.featureId === af.id;
+                return (
+                  <div
+                    key={af.id}
+                    onClick={() =>
+                      setAssemblySelection({
+                        kind: 'asm-feature',
+                        featureId: af.id,
+                      })
+                    }
+                    className={`group flex items-center justify-between rounded px-2 py-1.5 cursor-pointer ${
+                      isSelected
+                        ? 'bg-blue-600/20 text-white border border-blue-500/40'
+                        : 'border border-transparent text-slate-300 hover:bg-[#1c2029]'
+                    } ${af.suppressed ? 'opacity-45' : ''}`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Box className="h-3 w-3 shrink-0 text-rose-400" />
+                      <span className="truncate text-[11px] font-medium">
+                        {af.name}
+                      </span>
+                      <span className="rounded bg-rose-500/15 px-1 text-[9px] uppercase text-rose-300">
+                        {af.kind}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleAssemblyFeatureSuppressed(af.id);
+                        }}
+                        className="rounded p-0.5 text-slate-400 hover:text-amber-300 cursor-pointer"
+                      >
+                        {af.suppressed ? (
+                          <PlayCircle className="h-3 w-3" />
+                        ) : (
+                          <PauseCircle className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteAssemblyFeature(af.id);
+                        }}
+                        className="rounded p-0.5 text-slate-400 hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Named Positions */}
+        {namedPositions.length > 0 && (
+          <section>
+            <div className="mb-1 flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <ChevronRight className="h-3 w-3 rotate-90" />
+              <span>Named Positions ({namedPositions.length})</span>
+            </div>
+            <div className="space-y-1">
+              {namedPositions.map((np) => (
+                <button
+                  key={np.id}
+                  type="button"
+                  onClick={() => applyNamedPosition(np.id)}
+                  className="flex w-full items-center justify-between rounded border border-transparent bg-[#0f1115]/60 px-2 py-1 text-left text-[11px] text-slate-300 hover:border-emerald-500/40 hover:text-white cursor-pointer"
+                >
+                  <span className="truncate">{np.name}</span>
+                  <Play className="h-2.5 w-2.5 shrink-0 text-emerald-400" />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Configurations */}
+        {configurations.length > 0 && (
+          <section>
+            <div className="mb-1 flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <ChevronRight className="h-3 w-3 rotate-90" />
+              <span>Configurations ({configurations.length})</span>
+            </div>
+            <div className="space-y-1">
+              {configurations.map((cfg) => (
+                <button
+                  key={cfg.id}
+                  type="button"
+                  onClick={() => applyAssemblyConfiguration(cfg.id)}
+                  className={`flex w-full items-center justify-between rounded border px-2 py-1 text-left text-[11px] cursor-pointer ${
+                    activeConfigurationId === cfg.id
+                      ? 'border-sky-500/50 bg-sky-600/20 text-sky-200'
+                      : 'border-transparent bg-[#0f1115]/60 text-slate-300 hover:border-sky-500/35 hover:text-white'
+                  }`}
+                >
+                  <span className="truncate">{cfg.name}</span>
+                  <Layers className="h-2.5 w-2.5 shrink-0 text-sky-400" />
+                </button>
+              ))}
             </div>
           </section>
         )}

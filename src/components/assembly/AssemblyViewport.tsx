@@ -349,6 +349,7 @@ function MateVisualIndicators() {
   const assemblySelection = useCadStore((s) => s.assemblySelection);
   const mateCreator = useCadStore((s) => s.mateCreator);
   const bodies = useCadStore((s) => s.bodies);
+  const partStudioMeshesById = useCadStore((s) => s.partStudioMeshesById);
   const libraryMeshes = useCadStore((s) => s.libraryMeshes);
 
   const lineObjects = useMemo(() => {
@@ -366,7 +367,9 @@ function MateVisualIndicators() {
       const instA = instances.find((i) => i.id === mate.referenceA.instanceId);
       if (!instA) continue;
       const meshA =
-        instA.partId === 'part-studio-1' ? bodies[0] : libraryMeshes[instA.partId];
+        partStudioMeshesById[instA.partId]?.[0] ??
+        libraryMeshes[instA.partId] ??
+        (instA.partId === 'part-studio-1' ? bodies[0] : undefined);
       const faceA = meshA?.faceInfos[mate.referenceA.topologyIndex];
       const dirRaw = faceA?.axis?.direction ?? faceA?.frame?.normal;
       const origRaw = faceA?.axis?.origin ?? faceA?.frame?.origin;
@@ -418,7 +421,9 @@ function MateVisualIndicators() {
       const inst = instances.find((i) => i.id === ref.instanceId);
       if (!inst || inst.hidden || inst.suppressed) return;
       const mesh =
-        inst.partId === 'part-studio-1' ? bodies[0] : libraryMeshes[inst.partId];
+        partStudioMeshesById[inst.partId]?.[0] ??
+        libraryMeshes[inst.partId] ??
+        (inst.partId === 'part-studio-1' ? bodies[0] : undefined);
       const face = mesh?.faceInfos[ref.topologyIndex];
       const origRaw = face?.axis?.origin ?? face?.frame?.origin;
       const normRaw = face?.axis?.direction ?? face?.frame?.normal;
@@ -463,6 +468,7 @@ function MateVisualIndicators() {
     mateCreator.active,
     mateCreator.refA,
     bodies,
+    partStudioMeshesById,
     libraryMeshes,
   ]);
 
@@ -502,6 +508,7 @@ export function AssemblyViewport() {
   const explode = useCadStore((s) => s.assembly.explode);
   const solvedTransforms = useCadStore((s) => s.solvedAssemblyTransforms);
   const bodies = useCadStore((s) => s.bodies);
+  const partStudioMeshesById = useCadStore((s) => s.partStudioMeshesById);
   const libraryMeshes = useCadStore((s) => s.libraryMeshes);
   const interferencePairs = useCadStore((s) => s.interferencePairs);
   const mateCreator = useCadStore((s) => s.mateCreator);
@@ -515,13 +522,16 @@ export function AssemblyViewport() {
   const cubeRef = useRef<HTMLDivElement>(null);
   const triadPivotRef = useRef<THREE.Group>(null);
 
-  const meshesByPartId = useMemo<AssemblyMeshesMap>(
-    () => ({
-      ...libraryMeshes,
-      'part-studio-1': bodies[0],
-    }),
-    [bodies, libraryMeshes],
-  );
+  const meshesByPartId = useMemo<AssemblyMeshesMap>(() => {
+    const map: AssemblyMeshesMap = { ...libraryMeshes };
+    for (const [tabId, tabBodies] of Object.entries(partStudioMeshesById)) {
+      if (tabBodies[0]) map[tabId] = tabBodies[0];
+    }
+    if (bodies[0] && !map['part-studio-1']) {
+      map['part-studio-1'] = bodies[0];
+    }
+    return map;
+  }, [bodies, libraryMeshes, partStudioMeshesById]);
 
   const derivedInstances = useMemo(
     () =>

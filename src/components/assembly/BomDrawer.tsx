@@ -17,8 +17,10 @@ interface BomRow {
 export function BomDrawer() {
   const instances = useCadStore((s) => s.assembly.instances);
   const patterns = useCadStore((s) => s.assembly.patterns);
+  const mirrors = useCadStore((s) => s.assembly.mirrors ?? []);
   const solvedTransforms = useCadStore((s) => s.solvedAssemblyTransforms);
   const bodies = useCadStore((s) => s.bodies);
+  const partStudioMeshesById = useCadStore((s) => s.partStudioMeshesById);
   const libraryMeshes = useCadStore((s) => s.libraryMeshes);
   const partMaterialId = useCadStore((s) => s.partMaterialId);
   const toggleBomPanel = useCadStore((s) => s.toggleBomPanel);
@@ -27,6 +29,7 @@ export function BomDrawer() {
     instances,
     patterns,
     solvedTransforms,
+    mirrors,
   );
 
   const groupedMap = new Map<
@@ -46,9 +49,9 @@ export function BomDrawer() {
       inst.materialId ??
       (inst.partId === 'part-studio-1' ? partMaterialId : 'aluminum-6061');
     const mesh =
-      inst.partId === 'part-studio-1'
-        ? bodies[0]
-        : libraryMeshes[inst.partId];
+      partStudioMeshesById[inst.partId]?.[0] ??
+      libraryMeshes[inst.partId] ??
+      (inst.partId === 'part-studio-1' ? bodies[0] : undefined);
     const partLabel = mesh?.name ?? inst.name;
     const key = `${inst.partId}::${matId}`;
 

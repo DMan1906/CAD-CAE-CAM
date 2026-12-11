@@ -9,6 +9,7 @@ import {
 } from '../assembly/mateSolver';
 import {
   getMateTypeMeta,
+  isLibraryPartId,
   type AssemblyConfiguration,
   type AssemblyCutFeature,
   type AssemblyDocument,
@@ -59,6 +60,18 @@ import {
   evaluateExpression,
   evaluateGlobalVariables,
 } from '../utils/expressionEval';
+import {
+  loadWorkspaceFromLocalStorage,
+  mergeImportedTabs,
+  parseWorkspaceProject,
+  saveWorkspaceToLocalStorage,
+  serializeWorkspaceProject,
+} from '../utils/projectFiles';
+import type {
+  WorkspaceAssemblyTab,
+  WorkspacePartStudioTab,
+  WorkspaceTab,
+} from '../types/workspace';
 import type {
   BodyDraftFeature,
   BooleanFeature,
@@ -453,8 +466,26 @@ export interface CadStoreState {
   bodies: SerializedBodyMesh[];
   exportingFormat: ExportFormat | null;
 
+  // Wave 18: Multi-file / Multi-tab workspace state
+  projectName: string;
+  workspaceTabs: WorkspaceTab[];
+  activeTabId: string;
+  partStudioMeshesById: Record<string, SerializedBodyMesh[]>;
+  lastSavedAt: string | null;
+
   // General & Viewport Actions
   setStudioMode: (mode: StudioMode) => void;
+  setProjectName: (name: string) => void;
+  switchWorkspaceTab: (tabId: string) => void;
+  createPartStudioTab: (name?: string, featuresOverride?: FeatureNode[]) => string;
+  createAssemblyTab: (name?: string) => string;
+  duplicateWorkspaceTab: (tabId: string) => string | null;
+  renameWorkspaceTab: (tabId: string, name: string) => void;
+  deleteWorkspaceTab: (tabId: string) => void;
+  exportCurrentProjectJson: () => string;
+  loadProjectFromJson: (rawJson: string, mode?: 'replace' | 'merge') => { addedCount: number; error?: string };
+  hydrateSavedWorkspace: () => boolean;
+  persistWorkspaceSnapshot: () => void;
   setSelection: (selection: SelectionTarget) => void;
   setHoveredFace: (hovered: HoveredFaceTarget | null) => void;
   setHoveredEdge: (hovered: HoveredEdgeTarget | null) => void;
@@ -531,6 +562,8 @@ export interface CadStoreState {
   deleteAssemblyPattern: (patternId: string) => void;
   toggleAssemblyPatternSuppressed: (patternId: string) => void;
   addAssemblyMirror: (plane?: 'XY' | 'XZ' | 'YZ', offsetMm?: number) => void;
+  updateAssemblyMirror: (mirrorId: string, patch: Partial<AssemblyMirror>) => void;
+  toggleAssemblyMirrorSuppressed: (mirrorId: string) => void;
   deleteAssemblyMirror: (mirrorId: string) => void;
   captureNamedPosition: (name?: string) => string;
   applyNamedPosition: (posId: string) => void;
@@ -543,6 +576,11 @@ export interface CadStoreState {
     preset: 'cad-default' | 'studio-dark' | 'softbox-light' | 'blueprint-clay',
   ) => void;
   addAssemblyFeature: (kind?: 'hole' | 'cut') => void;
+  updateAssemblyFeature: (
+    featureId: string,
+    patch: Partial<AssemblyCutFeature>,
+  ) => void;
+  toggleAssemblyFeatureSuppressed: (featureId: string) => void;
   deleteAssemblyFeature: (featureId: string) => void;
   addAssemblyConfiguration: (name?: string) => string;
   applyAssemblyConfiguration: (configId: string) => void;
@@ -683,6 +721,11 @@ export interface CadStoreState {
   useBodyEdgesInSketch: (sketchId: string) => number;
   intersectBodyIntoSketch: (sketchId: string) => number;
   addSketchImageOverlay: (sketchId: string, overlay: SketchImageOverlay) => void;
+  updateSketchImageOverlay: (
+    sketchId: string,
+    imageId: string,
+    patch: Partial<Omit<SketchImageOverlay, 'id'>>,
+  ) => void;
   deleteSketchImageOverlay: (sketchId: string, imageId: string) => void;
   importDxfIntoSketch: (sketchId: string, dxfText: string) => number;
   runAdvancedSketchConstraint: (
@@ -929,11 +972,21 @@ function solveAssemblyForState(
   assembly: AssemblyDocument,
   bodies: SerializedBodyMesh[],
   libraryMeshes: Record<string, SerializedBodyMesh>,
+  partStudioMeshesById: Record<string, SerializedBodyMesh[]> = {},
+  activePartTabId = 'part-studio-1',
 ) {
   const meshesByPartId: AssemblyMeshesMap = {
     ...libraryMeshes,
-    'part-studio-1': bodies[0],
   };
+  for (const [tabId, tabBodies] of Object.entries(partStudioMeshesById)) {
+    if (tabBodies[0]) meshesByPartId[tabId] = tabBodies[0];
+  }
+  if (bodies[0]) {
+    meshesByPartId[activePartTabId] = bodies[0];
+    if (!meshesByPartId['part-studio-1']) {
+      meshesByPartId['part-studio-1'] = bodies[0];
+    }
+  }
   return solveAssemblyMates(
     assembly.instances,
     assembly.mates,
@@ -941,6 +994,62 @@ function solveAssemblyForState(
     assembly.groups,
     assembly.relations ?? [],
   );
+}
+
+function makeDefaultPartTab(
+  id = 'part-studio-1',
+  name = 'Part Studio 1',
+): WorkspacePartStudioTab {
+  return {
+    id,
+    kind: 'part-studio',
+    name,
+    features: structuredClone(INITIAL_FEATURES),
+    globalVariables: structuredClone(INITIAL_GLOBAL_VARIABLES),
+    configurations: structuredClone(INITIAL_CONFIGURATIONS),
+    activeConfigurationId: 'cfg-standard',
+    partMaterialId: 'aluminum-6061',
+  };
+}
+
+function makeDefaultAssemblyTab(
+  id = 'asm-tab-1',
+  name = 'Assembly 1',
+): WorkspaceAssemblyTab {
+  return {
+    id,
+    kind: 'assembly',
+    name,
+    assembly: structuredClone(INITIAL_ASSEMBLY),
+  };
+}
+
+function syncActiveTabSnapshot(state: {
+  activeTabId: string;
+  workspaceTabs: WorkspaceTab[];
+  history: HistoryState;
+  configurations: ConfigurationPreset[];
+  activeConfigurationId: string | null;
+  partMaterialId: MaterialPresetId;
+  assembly: AssemblyDocument;
+}): WorkspaceTab[] {
+  return state.workspaceTabs.map((tab) => {
+    if (tab.id !== state.activeTabId) return tab;
+    if (tab.kind === 'part-studio') {
+      return {
+        ...tab,
+        features: state.history.present.features,
+        globalVariables: state.history.present.globalVariables,
+        configurations: state.configurations,
+        activeConfigurationId: state.activeConfigurationId,
+        partMaterialId: state.partMaterialId,
+      };
+    }
+    return {
+      ...tab,
+      assembly: state.assembly,
+    };
+  });
 }
 
 export const useCadStore = create<CadStoreState>((set, get) => ({
@@ -1028,7 +1137,311 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
   bodies: [],
   exportingFormat: null,
 
-  setStudioMode: (studioMode) => set({ studioMode }),
+  projectName: 'VektorCAD Assembly Project',
+  workspaceTabs: [makeDefaultPartTab(), makeDefaultAssemblyTab()],
+  activeTabId: 'part-studio-1',
+  partStudioMeshesById: {},
+  lastSavedAt: null,
+
+  setProjectName: (projectName) => set({ projectName }),
+
+  switchWorkspaceTab: (tabId) =>
+    set((state) => {
+      if (tabId === state.activeTabId) return state;
+      const syncedTabs = syncActiveTabSnapshot(state);
+      const target = syncedTabs.find((t) => t.id === tabId);
+      if (!target) return state;
+
+      if (target.kind === 'part-studio') {
+        const cachedBodies = state.partStudioMeshesById[target.id] ?? state.bodies;
+        return {
+          workspaceTabs: syncedTabs,
+          activeTabId: target.id,
+          studioMode: 'part',
+          history: {
+            past: [],
+            present: {
+              features: structuredClone(target.features),
+              globalVariables: structuredClone(target.globalVariables),
+            },
+            future: [],
+          },
+          configurations: structuredClone(target.configurations),
+          activeConfigurationId: target.activeConfigurationId,
+          partMaterialId: target.partMaterialId,
+          bodies: cachedBodies,
+          activeSketchId: null,
+          pickingSketchPlane: false,
+          pickingEdgesForFeatureId: null,
+          pickingFacesForFeatureId: null,
+          rollbackAfterFeatureId: null,
+          selection: target.features[0]
+            ? { kind: 'feature', featureId: target.features[0].id }
+            : null,
+        };
+      }
+
+      const solved = solveAssemblyForState(
+        target.assembly,
+        state.bodies,
+        state.libraryMeshes,
+        state.partStudioMeshesById,
+        'part-studio-1',
+      );
+      return {
+        workspaceTabs: syncedTabs,
+        activeTabId: target.id,
+        studioMode: 'assembly',
+        assembly: structuredClone(target.assembly),
+        solvedAssemblyTransforms: solved.transforms,
+        mateDiagnostics: solved.diagnostics,
+        assemblySelection: target.assembly.instances[0]
+          ? { kind: 'instance', instanceId: target.assembly.instances[0].id }
+          : null,
+      };
+    }),
+
+  createPartStudioTab: (name, featuresOverride) => {
+    const state = get();
+    const partCount = state.workspaceTabs.filter((t) => t.kind === 'part-studio').length + 1;
+    let nextId = `part-studio-${partCount}`;
+    const existingIds = new Set(state.workspaceTabs.map((t) => t.id));
+    while (existingIds.has(nextId)) {
+      nextId = `part-studio-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    }
+    const newTab = makeDefaultPartTab(
+      nextId,
+      name?.trim() || `Part Studio ${partCount}`,
+    );
+    if (featuresOverride) {
+      newTab.features = structuredClone(featuresOverride);
+    } else {
+      newTab.features = [
+        {
+          id: createId('sk'),
+          name: 'Base Sketch',
+          type: 'sketch',
+          plane: { kind: 'origin', planeId: 'XY' },
+          entities: [
+            {
+              id: createId('rect'),
+              kind: 'rectangle',
+              cx: 0,
+              cy: 0,
+              width: 50,
+              height: 36,
+              cornerRadius: 4,
+            },
+          ],
+          variables: [],
+          constraints: [],
+          suppressed: false,
+        },
+        {
+          id: createId('ext'),
+          name: 'Base Extrude',
+          type: 'extrude',
+          sketchId: '',
+          depth: 16,
+          symmetric: false,
+          reverseDirection: false,
+          operation: 'new',
+          suppressed: false,
+        },
+      ];
+      (newTab.features[1] as ExtrudeFeature).sketchId = newTab.features[0].id;
+    }
+    const syncedTabs = syncActiveTabSnapshot(state);
+    set({
+      workspaceTabs: [...syncedTabs, newTab],
+    });
+    get().switchWorkspaceTab(newTab.id);
+    return newTab.id;
+  },
+
+  createAssemblyTab: (name) => {
+    const state = get();
+    const asmCount = state.workspaceTabs.filter((t) => t.kind === 'assembly').length + 1;
+    const firstPart = state.workspaceTabs.find((t) => t.kind === 'part-studio');
+    const newTab = makeDefaultAssemblyTab(
+      createId('asm-tab'),
+      name?.trim() || `Assembly ${asmCount}`,
+    );
+    newTab.assembly = {
+      ...structuredClone(INITIAL_ASSEMBLY),
+      id: createId('asm'),
+      name: newTab.name,
+      instances: firstPart
+        ? [
+            {
+              id: createId('inst'),
+              partId: firstPart.id,
+              name: `${firstPart.name} 1`,
+              materialId: 'aluminum-6061',
+              grounded: true,
+              suppressed: false,
+              transform: IDENTITY_MATRIX4,
+            },
+          ]
+        : [],
+      mates: [],
+      relations: [],
+      groups: [],
+      patterns: [],
+    };
+    const syncedTabs = syncActiveTabSnapshot(state);
+    set({ workspaceTabs: [...syncedTabs, newTab] });
+    get().switchWorkspaceTab(newTab.id);
+    return newTab.id;
+  },
+
+  duplicateWorkspaceTab: (tabId) => {
+    const state = get();
+    const synced = syncActiveTabSnapshot(state);
+    const src = synced.find((t) => t.id === tabId);
+    if (!src) return null;
+    const copy = structuredClone(src);
+    copy.id = createId(copy.kind === 'part-studio' ? 'part-studio' : 'asm-tab');
+    copy.name = `${src.name} Copy`;
+    set({ workspaceTabs: [...synced, copy] });
+    get().switchWorkspaceTab(copy.id);
+    return copy.id;
+  },
+
+  renameWorkspaceTab: (tabId, name) =>
+    set((state) => ({
+      workspaceTabs: state.workspaceTabs.map((t) =>
+        t.id === tabId ? { ...t, name: name.trim() || t.name } : t,
+      ),
+    })),
+
+  deleteWorkspaceTab: (tabId) => {
+    const state = get();
+    if (state.workspaceTabs.length <= 1) return;
+    const synced = syncActiveTabSnapshot(state);
+    const remaining = synced.filter((t) => t.id !== tabId);
+    const nextActiveId =
+      state.activeTabId === tabId ? remaining[0].id : state.activeTabId;
+    set({ workspaceTabs: remaining });
+    if (nextActiveId !== state.activeTabId) {
+      const target = remaining.find((t) => t.id === nextActiveId);
+      if (target?.kind === 'part-studio') {
+        set({
+          activeTabId: target.id,
+          studioMode: 'part',
+          history: {
+            past: [],
+            present: {
+              features: structuredClone(target.features),
+              globalVariables: structuredClone(target.globalVariables),
+            },
+            future: [],
+          },
+          configurations: structuredClone(target.configurations),
+          activeConfigurationId: target.activeConfigurationId,
+          partMaterialId: target.partMaterialId,
+          bodies: state.partStudioMeshesById[target.id] ?? [],
+        });
+      } else if (target?.kind === 'assembly') {
+        set({
+          activeTabId: target.id,
+          studioMode: 'assembly',
+          assembly: structuredClone(target.assembly),
+        });
+      }
+    }
+  },
+
+  exportCurrentProjectJson: () => {
+    const state = get();
+    const synced = syncActiveTabSnapshot(state);
+    return serializeWorkspaceProject(
+      state.projectName,
+      state.activeTabId,
+      synced,
+    );
+  },
+
+  loadProjectFromJson: (rawJson, mode = 'replace') => {
+    try {
+      const parsed = parseWorkspaceProject(rawJson);
+      const state = get();
+      if (mode === 'merge') {
+        const synced = syncActiveTabSnapshot(state);
+        const merged = mergeImportedTabs(synced, parsed.tabs);
+        const addedCount = merged.length - synced.length;
+        set({ workspaceTabs: merged });
+        get().persistWorkspaceSnapshot();
+        return { addedCount };
+      }
+      const first =
+        parsed.tabs.find((t) => t.id === parsed.activeTabId) ?? parsed.tabs[0];
+      set({
+        projectName: parsed.projectName,
+        workspaceTabs: parsed.tabs,
+        activeTabId: '__reload__',
+      });
+      get().switchWorkspaceTab(first.id);
+      set({ activeTabId: first.id, workspaceTabs: parsed.tabs });
+      get().persistWorkspaceSnapshot();
+      return { addedCount: parsed.tabs.length };
+    } catch (err) {
+      return {
+        addedCount: 0,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  },
+
+  hydrateSavedWorkspace: () => {
+    const saved = loadWorkspaceFromLocalStorage();
+    if (!saved) return false;
+    const first =
+      saved.tabs.find((t) => t.id === saved.activeTabId) ?? saved.tabs[0];
+    set({
+      projectName: saved.projectName,
+      workspaceTabs: saved.tabs,
+      activeTabId: '__reload__',
+      lastSavedAt: saved.savedAt,
+    });
+    get().switchWorkspaceTab(first.id);
+    return true;
+  },
+
+  persistWorkspaceSnapshot: () => {
+    const state = get();
+    const synced = syncActiveTabSnapshot(state);
+    const savedAt = new Date().toISOString();
+    saveWorkspaceToLocalStorage({
+      format: 'vektorcad-project',
+      version: 2,
+      projectName: state.projectName,
+      savedAt,
+      activeTabId: state.activeTabId,
+      tabs: synced,
+    });
+    set({ workspaceTabs: synced, lastSavedAt: savedAt });
+  },
+
+  setStudioMode: (studioMode) => {
+    const state = get();
+    const desiredKind = studioMode === 'part' ? 'part-studio' : 'assembly';
+    const currentTab = state.workspaceTabs.find(
+      (t) => t.id === state.activeTabId,
+    );
+    if (currentTab?.kind === desiredKind) {
+      set({ studioMode });
+      return;
+    }
+    const matching = state.workspaceTabs.find((t) => t.kind === desiredKind);
+    if (matching) {
+      get().switchWorkspaceTab(matching.id);
+    } else if (desiredKind === 'assembly') {
+      get().createAssemblyTab();
+    } else {
+      get().createPartStudioTab();
+    }
+  },
 
   setSelection: (selection) => set({ selection }),
 
@@ -1091,13 +1504,32 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
   toggleFeatureFaceIndex: (featureId, bodyId, faceIndex) =>
     set((state) => {
       const nextFeatures = state.history.present.features.map((feat) => {
+        if (feat.id !== featureId) return feat;
+        if (feat.type === 'face-blend') {
+          const current = feat.targetBodyId === bodyId ? feat.faceIndicesA : [];
+          const exists = current.includes(faceIndex);
+          const nextIndices = exists
+            ? current.filter((i) => i !== faceIndex)
+            : [...current, faceIndex];
+          return { ...feat, targetBodyId: bodyId, faceIndicesA: nextIndices };
+        }
+        if (feat.type === 'delete-face') {
+          const current = feat.targetBodyId === bodyId ? feat.faceIndices : [];
+          const exists = current.includes(faceIndex);
+          const nextIndices = exists
+            ? current.filter((i) => i !== faceIndex)
+            : [...current, faceIndex];
+          return { ...feat, targetBodyId: bodyId, faceIndices: nextIndices };
+        }
+        if (feat.type === 'replace-face' || feat.type === 'decal') {
+          return { ...feat, targetBodyId: bodyId, faceIndex };
+        }
         if (
-          feat.id !== featureId ||
-          (feat.type !== 'shell' &&
-            feat.type !== 'draft' &&
-            feat.type !== 'move-face' &&
-            feat.type !== 'thicken' &&
-            feat.type !== 'surface')
+          feat.type !== 'shell' &&
+          feat.type !== 'draft' &&
+          feat.type !== 'move-face' &&
+          feat.type !== 'thicken' &&
+          feat.type !== 'surface'
         ) {
           return feat;
         }
@@ -1188,6 +1620,14 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
   toggleFeatureEdgeIndex: (featureId, bodyId, edgeIndex) =>
     set((state) => {
       const nextFeatures = state.history.present.features.map((feat) => {
+        if (feat.id === featureId && feat.type === 'modify-fillet') {
+          const current = feat.targetBodyId === bodyId ? feat.edgeIndices : [];
+          const exists = current.includes(edgeIndex);
+          const nextIndices = exists
+            ? current.filter((i) => i !== edgeIndex)
+            : [...current, edgeIndex];
+          return { ...feat, targetBodyId: bodyId, edgeIndices: nextIndices };
+        }
         if (
           feat.id !== featureId ||
           (feat.type !== 'fillet' && feat.type !== 'chamfer')
@@ -1297,14 +1737,19 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
 
   insertAssemblyInstance: (partId) =>
     set((state) => {
-      const baseLabel =
-        partId === 'part-studio-1'
-          ? 'Part Studio'
-          : partId === 'lib-shaft'
+      const partTab = state.workspaceTabs.find(
+        (t): t is WorkspacePartStudioTab =>
+          t.id === partId && t.kind === 'part-studio',
+      );
+      const baseLabel = partTab
+        ? partTab.name
+        : isLibraryPartId(partId)
+          ? partId === 'lib-shaft'
             ? 'Stepped Shaft'
             : partId === 'lib-plate'
               ? 'Cover Plate'
-              : 'Spacer Ring';
+              : 'Spacer Ring'
+          : 'Part Studio';
       const count =
         state.assembly.instances.filter((i) => i.partId === partId).length + 1;
       const idx = state.assembly.instances.length;
@@ -1784,6 +2229,26 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
       };
     }),
 
+  updateAssemblyMirror: (mirrorId, patch) =>
+    set((state) => ({
+      assembly: {
+        ...state.assembly,
+        mirrors: (state.assembly.mirrors ?? []).map((m) =>
+          m.id === mirrorId ? { ...m, ...patch } : m,
+        ),
+      },
+    })),
+
+  toggleAssemblyMirrorSuppressed: (mirrorId) =>
+    set((state) => ({
+      assembly: {
+        ...state.assembly,
+        mirrors: (state.assembly.mirrors ?? []).map((m) =>
+          m.id === mirrorId ? { ...m, suppressed: !m.suppressed } : m,
+        ),
+      },
+    })),
+
   deleteAssemblyMirror: (mirrorId) =>
     set((state) => ({
       assembly: {
@@ -1947,6 +2412,26 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
         },
       };
     }),
+
+  updateAssemblyFeature: (featureId, patch) =>
+    set((state) => ({
+      assembly: {
+        ...state.assembly,
+        assemblyFeatures: (state.assembly.assemblyFeatures ?? []).map((f) =>
+          f.id === featureId ? { ...f, ...patch } : f,
+        ),
+      },
+    })),
+
+  toggleAssemblyFeatureSuppressed: (featureId) =>
+    set((state) => ({
+      assembly: {
+        ...state.assembly,
+        assemblyFeatures: (state.assembly.assemblyFeatures ?? []).map((f) =>
+          f.id === featureId ? { ...f, suppressed: !f.suppressed } : f,
+        ),
+      },
+    })),
 
   deleteAssemblyFeature: (featureId) =>
     set((state) => ({
@@ -3004,6 +3489,21 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
           ? {
               ...feat,
               referenceImages: [...(feat.referenceImages ?? []), overlay],
+            }
+          : feat,
+      );
+      return { history: pushFeaturesHistory(state.history, nextFeatures) };
+    }),
+
+  updateSketchImageOverlay: (sketchId, imageId, patch) =>
+    set((state) => {
+      const nextFeatures = state.history.present.features.map((feat) =>
+        feat.id === sketchId && feat.type === 'sketch'
+          ? {
+              ...feat,
+              referenceImages: (feat.referenceImages ?? []).map((img) =>
+                img.id === imageId ? { ...img, ...patch } : img,
+              ),
             }
           : feat,
       );
@@ -4737,13 +5237,25 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
     warnings,
   }) =>
     set((state) => {
+      const currentTab = state.workspaceTabs.find(
+        (t) => t.id === state.activeTabId,
+      );
+      const activePartId =
+        currentTab?.kind === 'part-studio' ? currentTab.id : 'part-studio-1';
+      const nextCache: Record<string, SerializedBodyMesh[]> = {
+        ...state.partStudioMeshesById,
+        [activePartId]: bodies,
+      };
       const solved = solveAssemblyForState(
         state.assembly,
         bodies,
         state.libraryMeshes,
+        nextCache,
+        activePartId,
       );
       return {
         bodies,
+        partStudioMeshesById: nextCache,
         resolvedSketchFrames,
         constructionPlanes: constructionPlanes ?? state.constructionPlanes,
         lastRegenMs: durationMs,

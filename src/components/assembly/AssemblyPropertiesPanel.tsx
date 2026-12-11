@@ -117,8 +117,16 @@ export function AssemblyPropertiesPanel() {
   const applyNamedPosition = useCadStore((s) => s.applyNamedPosition);
   const deleteNamedPosition = useCadStore((s) => s.deleteNamedPosition);
   const setMotionStudy = useCadStore((s) => s.setMotionStudy);
+  const updateAssemblyMirror = useCadStore((s) => s.updateAssemblyMirror);
+  const toggleAssemblyMirrorSuppressed = useCadStore(
+    (s) => s.toggleAssemblyMirrorSuppressed,
+  );
   const deleteAssemblyMirror = useCadStore((s) => s.deleteAssemblyMirror);
   const addAssemblyFeature = useCadStore((s) => s.addAssemblyFeature);
+  const updateAssemblyFeature = useCadStore((s) => s.updateAssemblyFeature);
+  const toggleAssemblyFeatureSuppressed = useCadStore(
+    (s) => s.toggleAssemblyFeatureSuppressed,
+  );
   const deleteAssemblyFeature = useCadStore((s) => s.deleteAssemblyFeature);
   const addAssemblyConfiguration = useCadStore((s) => s.addAssemblyConfiguration);
   const applyAssemblyConfiguration = useCadStore(
@@ -148,6 +156,16 @@ export function AssemblyPropertiesPanel() {
   const selectedRelation =
     selection?.kind === 'relation'
       ? relations.find((r) => r.id === selection.relationId) ?? null
+      : null;
+
+  const selectedMirror =
+    selection?.kind === 'mirror'
+      ? mirrors.find((m) => m.id === selection.mirrorId) ?? null
+      : null;
+
+  const selectedAsmFeature =
+    selection?.kind === 'asm-feature'
+      ? assemblyFeatures.find((f) => f.id === selection.featureId) ?? null
       : null;
 
   const selectedMesh = selectedInstance
@@ -591,6 +609,52 @@ export function AssemblyPropertiesPanel() {
                   (F#{selectedMate.referenceB.topologyIndex + 1})
                 </span>
               </div>
+              {selectedMate.type === 'width' && (
+                <div className="grid grid-cols-2 gap-2 border-t border-[#1e2430] pt-1.5">
+                  <label className="flex flex-col gap-0.5 text-[10px] text-slate-400">
+                    <span>Ref A2 Face #</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={(selectedMate.referenceA2?.topologyIndex ?? 1) + 1}
+                      onChange={(e) => {
+                        const idx = Math.max(0, (parseInt(e.target.value, 10) || 1) - 1);
+                        updateMateConstraint(selectedMate.id, {
+                          referenceA2: {
+                            instanceId:
+                              selectedMate.referenceA2?.instanceId ??
+                              selectedMate.referenceA.instanceId,
+                            topologyKind: 'face',
+                            topologyIndex: idx,
+                          },
+                        });
+                      }}
+                      className="rounded border border-[#2a303c] bg-[#15181e] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5 text-[10px] text-slate-400">
+                    <span>Ref B2 Face #</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={(selectedMate.referenceB2?.topologyIndex ?? 1) + 1}
+                      onChange={(e) => {
+                        const idx = Math.max(0, (parseInt(e.target.value, 10) || 1) - 1);
+                        updateMateConstraint(selectedMate.id, {
+                          referenceB2: {
+                            instanceId:
+                              selectedMate.referenceB2?.instanceId ??
+                              selectedMate.referenceB.instanceId,
+                            topologyKind: 'face',
+                            topologyIndex: idx,
+                          },
+                        });
+                      }}
+                      className="rounded border border-[#2a303c] bg-[#15181e] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+                    />
+                  </label>
+                </div>
+              )}
               <div className="flex justify-between border-t border-[#1e2430] pt-1">
                 <span className="text-slate-400">Solver Status</span>
                 {mateDiagnostics[selectedMate.id]?.error ? (
@@ -733,15 +797,15 @@ export function AssemblyPropertiesPanel() {
               <span>{selectedPattern.name}</span>
             </div>
 
-            <div className="grid grid-cols-2 gap-1 rounded border border-[#2a303c] bg-[#0f1115] p-0.5">
-              {(['linear', 'circular'] as const).map((k) => (
+            <div className="grid grid-cols-4 gap-1 rounded border border-[#2a303c] bg-[#0f1115] p-0.5">
+              {(['linear', 'circular', 'curve', 'fill'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() =>
                     updateAssemblyPattern(selectedPattern.id, { kind: k })
                   }
-                  className={`rounded py-1 text-[11px] capitalize cursor-pointer ${
+                  className={`rounded py-1 text-[10px] capitalize cursor-pointer ${
                     selectedPattern.kind === k
                       ? 'bg-sky-600/30 text-sky-200 border border-sky-500/40'
                       : 'border border-transparent text-slate-400 hover:text-slate-200'
@@ -797,6 +861,58 @@ export function AssemblyPropertiesPanel() {
                   updateAssemblyPattern(selectedPattern.id, { spacingMm })
                 }
               />
+            ) : selectedPattern.kind === 'curve' ? (
+              <PoseField
+                label="Curve Radius"
+                value={selectedPattern.curveRadiusMm ?? 60}
+                min={10}
+                max={500}
+                step={5}
+                unit="mm"
+                onChange={(curveRadiusMm) =>
+                  updateAssemblyPattern(selectedPattern.id, { curveRadiusMm })
+                }
+              />
+            ) : selectedPattern.kind === 'fill' ? (
+              <div className="space-y-2">
+                <PoseField
+                  label="Fill Rows"
+                  value={selectedPattern.fillRows ?? 2}
+                  min={1}
+                  max={12}
+                  step={1}
+                  unit="×"
+                  onChange={(fillRows) =>
+                    updateAssemblyPattern(selectedPattern.id, {
+                      fillRows: Math.max(1, Math.round(fillRows)),
+                    })
+                  }
+                />
+                <PoseField
+                  label="Fill Cols"
+                  value={selectedPattern.fillCols ?? 2}
+                  min={1}
+                  max={12}
+                  step={1}
+                  unit="×"
+                  onChange={(fillCols) =>
+                    updateAssemblyPattern(selectedPattern.id, {
+                      fillCols: Math.max(1, Math.round(fillCols)),
+                    })
+                  }
+                />
+                <PoseField
+                  label="Row Spacing Y"
+                  value={selectedPattern.fillSpacingY ?? 30}
+                  min={-250}
+                  max={250}
+                  step={5}
+                  unit="mm"
+                  onChange={(fillSpacingY) =>
+                    updateAssemblyPattern(selectedPattern.id, { fillSpacingY })
+                  }
+                />
+              </div>
             ) : (
               <PoseField
                 label="Total Angle"
@@ -810,6 +926,204 @@ export function AssemblyPropertiesPanel() {
                 }
               />
             )}
+          </div>
+        )}
+
+        {/* Mirror Inspector */}
+        {selection?.kind === 'mirror' && selectedMirror && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs font-semibold text-purple-300">
+              <span>{selectedMirror.name}</span>
+              <button
+                type="button"
+                onClick={() => toggleAssemblyMirrorSuppressed(selectedMirror.id)}
+                className="rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+              >
+                {selectedMirror.suppressed ? 'Unsuppress' : 'Suppress'}
+              </button>
+            </div>
+            <div>
+              <div className="mb-1 text-[10px] uppercase tracking-wider text-slate-500">
+                Mirror Plane
+              </div>
+              <div className="grid grid-cols-3 gap-1 rounded border border-[#2a303c] bg-[#0f1115] p-0.5">
+                {(['XY', 'XZ', 'YZ'] as const).map((pl) => (
+                  <button
+                    key={pl}
+                    type="button"
+                    onClick={() =>
+                      updateAssemblyMirror(selectedMirror.id, { plane: pl })
+                    }
+                    className={`rounded py-1 text-[11px] cursor-pointer ${
+                      selectedMirror.plane === pl
+                        ? 'bg-purple-600/30 text-purple-200 border border-purple-500/40'
+                        : 'border border-transparent text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {pl}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="block space-y-1 text-[11px]">
+              <span className="text-[10px] uppercase tracking-wider text-slate-500">
+                Source Instance
+              </span>
+              <select
+                value={selectedMirror.sourceInstanceId}
+                onChange={(e) =>
+                  updateAssemblyMirror(selectedMirror.id, {
+                    sourceInstanceId: e.target.value,
+                  })
+                }
+                className="h-7 w-full rounded border border-[#2a303c] bg-[#0f1115] px-2 text-[11px] text-slate-200"
+              >
+                {instances.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <PoseField
+              label="Plane Offset"
+              value={selectedMirror.offsetMm}
+              min={-500}
+              max={500}
+              step={5}
+              unit="mm"
+              onChange={(offsetMm) =>
+                updateAssemblyMirror(selectedMirror.id, { offsetMm })
+              }
+            />
+          </div>
+        )}
+
+        {/* Assembly Feature Inspector */}
+        {selection?.kind === 'asm-feature' && selectedAsmFeature && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs font-semibold text-rose-300">
+              <span>{selectedAsmFeature.name}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  toggleAssemblyFeatureSuppressed(selectedAsmFeature.id)
+                }
+                className="rounded border border-[#2a303c] bg-[#0f1115] px-2 py-0.5 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+              >
+                {selectedAsmFeature.suppressed ? 'Unsuppress' : 'Suppress'}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1 rounded border border-[#2a303c] bg-[#0f1115] p-0.5">
+              {(['hole', 'cut'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() =>
+                    updateAssemblyFeature(selectedAsmFeature.id, { kind: k })
+                  }
+                  className={`rounded py-1 text-[11px] uppercase cursor-pointer ${
+                    selectedAsmFeature.kind === k
+                      ? 'bg-rose-600/30 text-rose-200 border border-rose-500/40'
+                      : 'border border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+            <label className="block space-y-1 text-[11px]">
+              <span className="text-[10px] uppercase tracking-wider text-slate-500">
+                Target Instance
+              </span>
+              <select
+                value={selectedAsmFeature.targetInstanceId}
+                onChange={(e) =>
+                  updateAssemblyFeature(selectedAsmFeature.id, {
+                    targetInstanceId: e.target.value,
+                  })
+                }
+                className="h-7 w-full rounded border border-[#2a303c] bg-[#0f1115] px-2 text-[11px] text-slate-200"
+              >
+                {instances.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-3 gap-1 rounded border border-[#2a303c] bg-[#0f1115] p-0.5">
+              {(['X', 'Y', 'Z'] as AxisId[]).map((ax) => (
+                <button
+                  key={ax}
+                  type="button"
+                  onClick={() =>
+                    updateAssemblyFeature(selectedAsmFeature.id, { axis: ax })
+                  }
+                  className={`rounded py-1 text-[11px] cursor-pointer ${
+                    selectedAsmFeature.axis === ax
+                      ? 'bg-rose-600/30 text-rose-200 border border-rose-500/40'
+                      : 'border border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {ax}-Axis
+                </button>
+              ))}
+            </div>
+            <PoseField
+              label="Radius"
+              value={selectedAsmFeature.radius}
+              min={0.5}
+              max={100}
+              step={0.5}
+              unit="mm"
+              onChange={(radius) =>
+                updateAssemblyFeature(selectedAsmFeature.id, {
+                  radius: Math.max(0.5, radius),
+                })
+              }
+            />
+            <PoseField
+              label="Depth"
+              value={selectedAsmFeature.depth}
+              min={1}
+              max={250}
+              step={1}
+              unit="mm"
+              onChange={(depth) =>
+                updateAssemblyFeature(selectedAsmFeature.id, {
+                  depth: Math.max(1, depth),
+                })
+              }
+            />
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['X', 'Y', 'Z'] as const).map((axLabel, axIdx) => (
+                <label
+                  key={axLabel}
+                  className="flex flex-col gap-0.5 text-[10px] text-slate-400"
+                >
+                  <span>Pos {axLabel}</span>
+                  <input
+                    type="number"
+                    step={2}
+                    value={selectedAsmFeature.position[axIdx]}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value) || 0;
+                      const nextPos: [number, number, number] = [
+                        selectedAsmFeature.position[0],
+                        selectedAsmFeature.position[1],
+                        selectedAsmFeature.position[2],
+                      ];
+                      nextPos[axIdx] = val;
+                      updateAssemblyFeature(selectedAsmFeature.id, {
+                        position: nextPos,
+                      });
+                    }}
+                    className="rounded border border-[#2a303c] bg-[#0f1115] px-1.5 py-0.5 text-right text-[11px] text-slate-100"
+                  />
+                </label>
+              ))}
+            </div>
           </div>
         )}
 

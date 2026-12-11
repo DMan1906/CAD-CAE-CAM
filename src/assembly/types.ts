@@ -26,14 +26,26 @@ export type Matrix4Tuple = [
   number,
 ];
 
-export type AssemblyPartId =
-  | 'part-studio-1'
-  | 'lib-shaft'
-  | 'lib-plate'
-  | 'lib-spacer';
+export type LibraryPartId = 'lib-shaft' | 'lib-plate' | 'lib-spacer';
+
+export const LIBRARY_PART_IDS: readonly LibraryPartId[] = [
+  'lib-shaft',
+  'lib-plate',
+  'lib-spacer',
+];
+
+export function isLibraryPartId(id: string): id is LibraryPartId {
+  return id === 'lib-shaft' || id === 'lib-plate' || id === 'lib-spacer';
+}
+
+/**
+ * Identifies either a built-in library part (`lib-*`) or any Part Studio tab ID
+ * (`'part-studio-1'`, `'part-studio-2'`, etc.).
+ */
+export type AssemblyPartId = string;
 
 export interface LibraryPartCatalogItem {
-  id: Exclude<AssemblyPartId, 'part-studio-1'>;
+  id: LibraryPartId;
   name: string;
   description: string;
   color: string;
@@ -273,6 +285,8 @@ export type AssemblySelectionTarget =
   | { kind: 'relation'; relationId: string }
   | { kind: 'group'; groupId: string }
   | { kind: 'pattern'; patternId: string }
+  | { kind: 'mirror'; mirrorId: string }
+  | { kind: 'asm-feature'; featureId: string }
   | null;
 
 export interface MateCreationDraft {

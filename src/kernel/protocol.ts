@@ -52,6 +52,7 @@ export type CadWorkerRequest =
   | {
       type: 'REGENERATE';
       requestId: number;
+      tabId?: string;
       features: FeatureNode[];
       globalVariables: GlobalVariable[];
       stopBeforeFeatureId?: string | null;

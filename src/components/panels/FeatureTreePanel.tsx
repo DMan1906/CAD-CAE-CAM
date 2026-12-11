@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -152,6 +153,22 @@ function FeatureIcon({ feature }: { feature: FeatureNode }) {
       return <Grid2x2 className="h-3.5 w-3.5 shrink-0 text-sky-400" />;
     case 'custom-script':
       return <GitBranch className="h-3.5 w-3.5 shrink-0 text-purple-400" />;
+    case 'face-blend':
+      return <CircleDot className="h-3.5 w-3.5 shrink-0 text-amber-300" />;
+    case 'wrap':
+      return <Spline className="h-3.5 w-3.5 shrink-0 text-cyan-300" />;
+    case 'decal':
+      return <Layers className="h-3.5 w-3.5 shrink-0 text-emerald-400" />;
+    case 'modify-fillet':
+      return <Edit3 className="h-3.5 w-3.5 shrink-0 text-amber-400" />;
+    case 'delete-face':
+      return <Trash2 className="h-3.5 w-3.5 shrink-0 text-rose-400" />;
+    case 'replace-face':
+      return <FlipHorizontal2 className="h-3.5 w-3.5 shrink-0 text-cyan-400" />;
+    case 'derived':
+      return <Copy className="h-3.5 w-3.5 shrink-0 text-indigo-400" />;
+    case 'tag-profile':
+      return <Sliders className="h-3.5 w-3.5 shrink-0 text-indigo-300" />;
     default:
       return <Box className="h-3.5 w-3.5 shrink-0 text-slate-400" />;
   }
@@ -188,6 +205,17 @@ export function FeatureTreePanel() {
   const deleteFeature = useCadStore((s) => s.deleteFeature);
   const moveFeature = useCadStore((s) => s.moveFeature);
   const enterSketchEdit = useCadStore((s) => s.enterSketchEdit);
+  const updateFeature = useCadStore((s) => s.updateFeature);
+  const [editingFeatureId, setEditingFeatureId] = useState<string | null>(null);
+  const [draftFeatureName, setDraftFeatureName] = useState('');
+
+  const commitRename = (featureId: string, fallback: string) => {
+    const trimmed = draftFeatureName.trim();
+    if (trimmed && trimmed !== fallback) {
+      updateFeature(featureId, { name: trimmed });
+    }
+    setEditingFeatureId(null);
+  };
 
   return (
     <aside className="flex h-full w-64 shrink-0 flex-col border-r border-[#2a303c] bg-[#15181e] text-xs">
@@ -302,7 +330,8 @@ export function FeatureTreePanel() {
                             enterSketchEdit(feature.id);
                           } else if (
                             feature.type === 'fillet' ||
-                            feature.type === 'chamfer'
+                            feature.type === 'chamfer' ||
+                            feature.type === 'modify-fillet'
                           ) {
                             startPickingEdgesForFeature(feature.id);
                           } else if (
@@ -310,9 +339,16 @@ export function FeatureTreePanel() {
                             feature.type === 'draft' ||
                             feature.type === 'move-face' ||
                             feature.type === 'thicken' ||
-                            feature.type === 'surface'
+                            feature.type === 'surface' ||
+                            feature.type === 'face-blend' ||
+                            feature.type === 'delete-face' ||
+                            feature.type === 'replace-face' ||
+                            feature.type === 'decal'
                           ) {
                             startPickingFacesForFeature(feature.id);
+                          } else {
+                            setEditingFeatureId(feature.id);
+                            setDraftFeatureName(feature.name);
                           }
                         }}
                         className={`group flex items-center justify-between rounded px-2 py-1.5 cursor-pointer transition-colors ${
@@ -327,13 +363,38 @@ export function FeatureTreePanel() {
                       >
                     <div className="flex min-w-0 items-center gap-2">
                       <FeatureIcon feature={feature} />
-                      <span
-                        className={`truncate text-[11px] font-medium ${
-                          feature.suppressed ? 'line-through' : ''
-                        }`}
-                      >
-                        {feature.name}
-                      </span>
+                      {editingFeatureId === feature.id ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={draftFeatureName}
+                          onChange={(e) => setDraftFeatureName(e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          onBlur={() => commitRename(feature.id, feature.name)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              commitRename(feature.id, feature.name);
+                            } else if (e.key === 'Escape') {
+                              setEditingFeatureId(null);
+                            }
+                          }}
+                          className="w-28 rounded border border-cyan-500/60 bg-[#0f1115] px-1 py-0.5 text-[11px] font-medium text-white outline-none"
+                        />
+                      ) : (
+                        <span
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            setEditingFeatureId(feature.id);
+                            setDraftFeatureName(feature.name);
+                          }}
+                          title="Double-click name to rename"
+                          className={`truncate text-[11px] font-medium ${
+                            feature.suppressed ? 'line-through' : ''
+                          }`}
+                        >
+                          {feature.name}
+                        </span>
+                      )}
                       {'operation' in feature && (
                         <OperationBadge operation={feature.operation} />
                       )}
@@ -372,7 +433,8 @@ export function FeatureTreePanel() {
                         </button>
                       )}
                       {(feature.type === 'fillet' ||
-                        feature.type === 'chamfer') && (
+                        feature.type === 'chamfer' ||
+                        feature.type === 'modify-fillet') && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -389,7 +451,11 @@ export function FeatureTreePanel() {
                         feature.type === 'draft' ||
                         feature.type === 'move-face' ||
                         feature.type === 'thicken' ||
-                        feature.type === 'surface') && (
+                        feature.type === 'surface' ||
+                        feature.type === 'face-blend' ||
+                        feature.type === 'delete-face' ||
+                        feature.type === 'replace-face' ||
+                        feature.type === 'decal') && (
                         <button
                           type="button"
                           onClick={(e) => {

@@ -5,6 +5,8 @@ import {
   useCadStore,
 } from './store/useCadStore';
 import { TopToolbar } from './components/layout/TopToolbar';
+import { DocumentTabsBar } from './components/layout/DocumentTabsBar';
+import { downloadProjectFile } from './utils/projectFiles';
 import { StatusBar } from './components/layout/StatusBar';
 import { FeatureTreePanel } from './components/panels/FeatureTreePanel';
 import { ParametersDrawer } from './components/panels/ParametersDrawer';
@@ -26,7 +28,13 @@ export function App() {
   );
   const rollbackAfterFeatureId = useCadStore((s) => s.rollbackAfterFeatureId);
   const studioMode = useCadStore((s) => s.studioMode);
+  const activeTabId = useCadStore((s) => s.activeTabId);
+  const workspaceTabs = useCadStore((s) => s.workspaceTabs);
+  const assembly = useCadStore((s) => s.assembly);
+  const projectName = useCadStore((s) => s.projectName);
   const showBomPanel = useCadStore((s) => s.showBomPanel);
+  const hydrateSavedWorkspace = useCadStore((s) => s.hydrateSavedWorkspace);
+  const persistWorkspaceSnapshot = useCadStore((s) => s.persistWorkspaceSnapshot);
   const setKernelStatus = useCadStore((s) => s.setKernelStatus);
   const setRegenerationResult = useCadStore((s) => s.setRegenerationResult);
   const setLibraryMeshes = useCadStore((s) => s.setLibraryMeshes);
@@ -34,6 +42,18 @@ export function App() {
   const redo = useCadStore((s) => s.redo);
 
   const isFirstRegen = useRef(true);
+
+  useEffect(() => {
+    hydrateSavedWorkspace();
+  }, [hydrateSavedWorkspace]);
+
+  // Debounced autosave to localStorage
+  useEffect(() => {
+    const saveTimer = window.setTimeout(() => {
+      persistWorkspaceSnapshot();
+    }, 900);
+    return () => window.clearTimeout(saveTimer);
+  }, [features, globalVariables, assembly, workspaceTabs, projectName, activeTabId, persistWorkspaceSnapshot]);
 
   // Boot OpenCascade WASM worker and load Assembly companion library meshes on mount
   useEffect(() => {
@@ -84,11 +104,14 @@ export function App() {
           pickingEdgesForFeatureId,
           pickingFacesForFeatureId,
         );
+        const currentPartTabId =
+          studioMode === 'part' ? activeTabId : 'part-studio-1';
         const result = await cadClient.regenerate(
           features,
           globalVariables,
           undefined,
           stopId,
+          currentPartTabId,
         );
         if (result) {
           setRegenerationResult(result);
@@ -107,6 +130,8 @@ export function App() {
   }, [
     features,
     globalVariables,
+    activeTabId,
+    studioMode,
     pickingEdgesForFeatureId,
     pickingFacesForFeatureId,
     rollbackAfterFeatureId,
@@ -135,6 +160,14 @@ export function App() {
         if (state.pickingFacesForFeatureId) {
           state.stopPickingFacesForFeature();
         }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        state.persistWorkspaceSnapshot();
+        const fresh = useCadStore.getState();
+        downloadProjectFile(fresh.projectName, fresh.activeTabId, fresh.workspaceTabs);
         return;
       }
 
@@ -179,12 +212,42 @@ export function App() {
 
       // Active 2D Sketch tool shortcuts
       if (state.activeSketchId) {
+        if (e.shiftKey && key === 'f') {
+          if (state.selectedSketchEntityIds.length >= 2) {
+            state.cornerBetweenSketchLines(state.activeSketchId, 'fillet', 3);
+          }
+          return;
+        }
         if (key === 'v') state.setSketchTool('select');
         else if (key === 'd') state.setSketchTool('dimension');
         else if (key === 'l') state.setSketchTool('line');
         else if (key === 'r') state.setSketchTool('rectangle');
+        else if (key === 'g') state.setSketchTool('corner-rectangle');
         else if (key === 'c') state.setSketchTool('circle');
         else if (key === 'a') state.setSketchTool('arc');
+        else if (key === 'p') state.setSketchTool('point');
+        else if (key === 'e') state.setSketchTool('ellipse');
+        else if (key === 's') state.setSketchTool('spline');
+        else if (key === 'b') state.setSketchTool('slot');
+        else if (key === 'x') state.setSketchTool('trim');
+        else if (key === 'u') state.useBodyEdgesInSketch(state.activeSketchId);
+        else if (key === 'o' && state.selectedSketchEntityId) {
+          state.offsetSketchEntity(state.activeSketchId, state.selectedSketchEntityId, 3);
+        } else if (key === 'm' && state.selectedSketchEntityId) {
+          state.mirrorSketchEntity(state.activeSketchId, state.selectedSketchEntityId, 'U');
+        } else if (key === 'q' && state.selectedSketchEntityId) {
+          const sk = state.history.present.features.find(
+            (f) => f.id === state.activeSketchId && f.type === 'sketch',
+          );
+          if (sk && sk.type === 'sketch') {
+            const ent = sk.entities.find((item) => item.id === state.selectedSketchEntityId);
+            if (ent) {
+              state.updateSketchEntity(sk.id, ent.id, {
+                construction: !ent.construction,
+              });
+            }
+          }
+        }
         return;
       }
 
@@ -232,6 +295,7 @@ export function App() {
         )}
       </main>
 
+      <DocumentTabsBar />
       <StatusBar />
     </div>
   );

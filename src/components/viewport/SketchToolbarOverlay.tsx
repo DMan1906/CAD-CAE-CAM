@@ -274,6 +274,9 @@ const ALL_TOOLS: SketchToolDef[] = TOOL_GROUPS.flatMap((g) => g.items);
 
 export function SketchToolbarOverlay({ hud }: SketchToolbarOverlayProps) {
   const [openMenuGroup, setOpenMenuGroup] = useState<string | null>(null);
+  const [opSizeMm, setOpSizeMm] = useState(3);
+  const [moveStepMm, setMoveStepMm] = useState(5);
+  const [rotStepDeg, setRotStepDeg] = useState(15);
   const pickingSketchPlane = useCadStore((s) => s.pickingSketchPlane);
   const cancelSketchPicking = useCadStore((s) => s.cancelSketchPicking);
   const activeSketchId = useCadStore((s) => s.activeSketchId);
@@ -540,15 +543,27 @@ export function SketchToolbarOverlay({ hud }: SketchToolbarOverlayProps) {
               >
                 Const
               </button>
+              <input
+                type="number"
+                min={0.5}
+                max={100}
+                step={0.5}
+                value={opSizeMm}
+                onChange={(e) =>
+                  setOpSizeMm(Math.max(0.5, parseFloat(e.target.value) || 0.5))
+                }
+                title="Offset / Fillet / Chamfer size (mm)"
+                className="w-11 rounded border border-[#2a303c] bg-[#0f1115] px-1 py-0.5 text-right text-[10px] text-slate-100 tabular-nums"
+              />
               <button
                 type="button"
                 onClick={() =>
-                  offsetSketchEntity(activeSketch.id, selectedEntity.id, 3)
+                  offsetSketchEntity(activeSketch.id, selectedEntity.id, opSizeMm)
                 }
-                title="Offset selected 2D entity by +3 mm"
+                title={`Offset selected 2D entity by +${opSizeMm} mm`}
                 className="rounded border border-[#2a303c] bg-[#1c2029] px-1.5 py-1 text-[10px] text-slate-300 hover:border-cyan-500/40 hover:text-white cursor-pointer"
               >
-                Off+3
+                Off+{opSizeMm}
               </button>
               <button
                 type="button"
@@ -647,22 +662,22 @@ export function SketchToolbarOverlay({ hud }: SketchToolbarOverlayProps) {
               <button
                 type="button"
                 onClick={() =>
-                  cornerBetweenSketchLines(activeSketch.id, 'fillet', 3)
+                  cornerBetweenSketchLines(activeSketch.id, 'fillet', opSizeMm)
                 }
-                title="Sketch Fillet R3 between the 2 selected lines"
+                title={`Sketch Fillet R${opSizeMm} between the 2 selected lines`}
                 className="rounded border border-violet-500/40 bg-violet-600/20 px-1.5 py-1 text-[10px] text-violet-200 hover:bg-violet-600/35 cursor-pointer"
               >
-                Fil R3
+                Fil R{opSizeMm}
               </button>
               <button
                 type="button"
                 onClick={() =>
-                  cornerBetweenSketchLines(activeSketch.id, 'chamfer', 3)
+                  cornerBetweenSketchLines(activeSketch.id, 'chamfer', opSizeMm)
                 }
-                title="Sketch Chamfer 3 mm between the 2 selected lines"
+                title={`Sketch Chamfer ${opSizeMm} mm between the 2 selected lines`}
                 className="rounded border border-violet-500/40 bg-violet-600/20 px-1.5 py-1 text-[10px] text-violet-200 hover:bg-violet-600/35 cursor-pointer"
               >
-                Cham 3
+                Cham {opSizeMm}
               </button>
             </>
           )}
@@ -697,21 +712,41 @@ export function SketchToolbarOverlay({ hud }: SketchToolbarOverlayProps) {
               >
                 Curv
               </button>
+              <input
+                type="number"
+                step={1}
+                value={moveStepMm}
+                onChange={(e) => setMoveStepMm(parseFloat(e.target.value) || 0)}
+                title="2D Transform U move step (mm)"
+                className="w-10 rounded border border-[#2a303c] bg-[#0f1115] px-1 py-0.5 text-right text-[10px] text-slate-100 tabular-nums"
+              />
               <button
                 type="button"
-                onClick={() => transformSketchSelection(activeSketch.id, 5, 0, 0)}
-                title="Transform 2D: move selection +5 mm along U"
+                onClick={() =>
+                  transformSketchSelection(activeSketch.id, moveStepMm, 0, 0)
+                }
+                title={`Transform 2D: move selection +${moveStepMm} mm along U`}
                 className="rounded border border-[#2a303c] bg-[#1c2029] px-1.5 py-1 text-[10px] text-slate-300 hover:text-white cursor-pointer"
               >
-                Mov+5
+                Mov+{moveStepMm}
               </button>
+              <input
+                type="number"
+                step={5}
+                value={rotStepDeg}
+                onChange={(e) => setRotStepDeg(parseFloat(e.target.value) || 0)}
+                title="2D Transform rotation step (deg)"
+                className="w-10 rounded border border-[#2a303c] bg-[#0f1115] px-1 py-0.5 text-right text-[10px] text-slate-100 tabular-nums"
+              />
               <button
                 type="button"
-                onClick={() => transformSketchSelection(activeSketch.id, 0, 0, 15)}
-                title="Transform 2D: rotate selection 15° about its centroid"
+                onClick={() =>
+                  transformSketchSelection(activeSketch.id, 0, 0, rotStepDeg)
+                }
+                title={`Transform 2D: rotate selection ${rotStepDeg}° about its centroid`}
                 className="rounded border border-[#2a303c] bg-[#1c2029] px-1.5 py-1 text-[10px] text-slate-300 hover:text-white cursor-pointer"
               >
-                Rot15°
+                Rot{rotStepDeg}°
               </button>
             </>
           )}

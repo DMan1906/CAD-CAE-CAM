@@ -186,16 +186,27 @@ export function BRepMesh({ body }: BRepMeshProps) {
   const pickedFacesForActiveFeature = useMemo(() => {
     if (!pickingFacesForFeatureId) return null;
     const feat = features.find((f) => f.id === pickingFacesForFeatureId);
-    if (
-      feat &&
-      (feat.type === 'shell' ||
-        feat.type === 'draft' ||
-        feat.type === 'move-face' ||
-        feat.type === 'thicken' ||
-        feat.type === 'surface') &&
-      feat.targetBodyId === body.id
-    ) {
-      return new Set(feat.faceIndices);
+    if (feat) {
+      if (
+        (feat.type === 'shell' ||
+          feat.type === 'draft' ||
+          feat.type === 'move-face' ||
+          feat.type === 'thicken' ||
+          feat.type === 'surface' ||
+          feat.type === 'delete-face') &&
+        feat.targetBodyId === body.id
+      ) {
+        return new Set(feat.faceIndices);
+      }
+      if (feat.type === 'face-blend' && feat.targetBodyId === body.id) {
+        return new Set(feat.faceIndicesA);
+      }
+      if (
+        (feat.type === 'replace-face' || feat.type === 'decal') &&
+        feat.targetBodyId === body.id
+      ) {
+        return new Set([feat.faceIndex]);
+      }
     }
     return null;
   }, [pickingFacesForFeatureId, features, body.id]);
@@ -249,7 +260,9 @@ export function BRepMesh({ body }: BRepMeshProps) {
         ? features.find(
             (f) =>
               f.id === pickingEdgesForFeatureId &&
-              (f.type === 'fillet' || f.type === 'chamfer'),
+              (f.type === 'fillet' ||
+                f.type === 'chamfer' ||
+                f.type === 'modify-fillet'),
           ) ?? null
         : null,
     [pickingEdgesForFeatureId, features],
@@ -258,7 +271,9 @@ export function BRepMesh({ body }: BRepMeshProps) {
   const selectedEdgeIndices = useMemo(() => {
     if (
       pickingFeature &&
-      (pickingFeature.type === 'fillet' || pickingFeature.type === 'chamfer') &&
+      (pickingFeature.type === 'fillet' ||
+        pickingFeature.type === 'chamfer' ||
+        pickingFeature.type === 'modify-fillet') &&
       pickingFeature.targetBodyId === body.id
     ) {
       return pickingFeature.edgeIndices;

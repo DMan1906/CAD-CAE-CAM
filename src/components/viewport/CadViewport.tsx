@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Html } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
@@ -59,6 +59,58 @@ function InContextGhostInstances() {
   );
 }
 
+function DecalTexturePlane({
+  imageDataUrl,
+  width,
+  height,
+  rotationDeg,
+  position,
+  quaternion,
+}: {
+  imageDataUrl: string;
+  width: number;
+  height: number;
+  rotationDeg: number;
+  position: [number, number, number];
+  quaternion: THREE.Quaternion;
+}) {
+  const [texture, setTexture] = useState<THREE.Texture | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loader = new THREE.TextureLoader();
+    const tex = loader.load(imageDataUrl, (loaded) => {
+      if (cancelled) {
+        loaded.dispose();
+        return;
+      }
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      setTexture(loaded);
+    });
+    return () => {
+      cancelled = true;
+      tex.dispose();
+    };
+  }, [imageDataUrl]);
+
+  if (!texture) return null;
+
+  return (
+    <group position={position} quaternion={quaternion}>
+      <mesh rotation={[0, 0, (rotationDeg * Math.PI) / 180]}>
+        <planeGeometry args={[width, height]} />
+        <meshBasicMaterial
+          map={texture}
+          transparent
+          side={THREE.DoubleSide}
+          polygonOffset
+          polygonOffsetFactor={-1}
+        />
+      </mesh>
+    </group>
+  );
+}
+
 function PartDecalOverlays() {
   const features = useCadStore((s) => s.history.present.features);
   const bodies = useCadStore((s) => s.bodies);
@@ -70,9 +122,35 @@ function PartDecalOverlays() {
         if (d.type !== 'decal') return null;
         const b = bodies.find((x) => x.id === d.targetBodyId) ?? bodies[0];
         const f = b?.faceInfos[d.faceIndex] ?? b?.faceInfos[0];
-        const pos = f?.frame ? f.frame.origin : ([0, 0, 10] as [number, number, number]);
+        const frame = f?.frame;
+        const normal = frame ? frame.normal : ([0, 0, 1] as [number, number, number]);
+        const origin = frame ? frame.origin : ([0, 0, 10] as [number, number, number]);
+        const pos: [number, number, number] = [
+          origin[0] + normal[0] * 0.15,
+          origin[1] + normal[1] * 0.15,
+          origin[2] + normal[2] * 0.15,
+        ];
+        const m = new THREE.Matrix4().makeBasis(
+          new THREE.Vector3(...(frame?.xDir ?? [1, 0, 0])),
+          new THREE.Vector3(...(frame?.yDir ?? [0, 1, 0])),
+          new THREE.Vector3(...normal),
+        );
+        const quat = new THREE.Quaternion().setFromRotationMatrix(m);
+        if (d.imageDataUrl) {
+          return (
+            <DecalTexturePlane
+              key={d.id}
+              imageDataUrl={d.imageDataUrl}
+              width={d.width}
+              height={d.height}
+              rotationDeg={d.rotationDeg ?? 0}
+              position={pos}
+              quaternion={quat}
+            />
+          );
+        }
         return (
-          <Html key={d.id} position={[pos[0], pos[1], pos[2] + 0.5]} center>
+          <Html key={d.id} position={pos} center>
             <div className="rounded border border-emerald-400/60 bg-[#0f1115]/90 px-2 py-0.5 text-[10px] font-bold tracking-wider text-emerald-200 shadow">
               {d.label}
             </div>

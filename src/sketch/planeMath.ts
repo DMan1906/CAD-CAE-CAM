@@ -1,5 +1,7 @@
 import type {
   OriginPlaneId,
+  SketchAnchorKind,
+  SketchDimension,
   SketchDimensionKind,
   SketchEntity,
   SketchFeature,
@@ -832,6 +834,213 @@ export function applyDimensionValueToEntity(
   return entity;
 }
 
+export function isInterEntityDimensionKind(kind: SketchDimensionKind): boolean {
+  return (
+    kind === 'point-distance' ||
+    kind === 'distance-x' ||
+    kind === 'distance-y'
+  );
+}
+
+function rotatePoint2D(
+  x: number,
+  y: number,
+  cx: number,
+  cy: number,
+  angleDeg = 0,
+): [number, number] {
+  if (!angleDeg) return [x, y];
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = x - cx;
+  const dy = y - cy;
+  return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
+}
+
+export function getEntityAnchorPoint(
+  entity: SketchEntity | null | undefined,
+  anchor: SketchAnchorKind = 'center',
+): [number, number] | null {
+  if (anchor === 'origin') return [0, 0];
+  if (!entity) return null;
+
+  if (entity.kind === 'rectangle') {
+    const hw = entity.width / 2;
+    const hh = entity.height / 2;
+    const rot = entity.rotationDeg ?? 0;
+    if (anchor === 'left') return rotatePoint2D(entity.cx - hw, entity.cy, entity.cx, entity.cy, rot);
+    if (anchor === 'right') return rotatePoint2D(entity.cx + hw, entity.cy, entity.cx, entity.cy, rot);
+    if (anchor === 'top') return rotatePoint2D(entity.cx, entity.cy + hh, entity.cx, entity.cy, rot);
+    if (anchor === 'bottom') return rotatePoint2D(entity.cx, entity.cy - hh, entity.cx, entity.cy, rot);
+    return [entity.cx, entity.cy];
+  }
+
+  if (entity.kind === 'circle') {
+    if (anchor === 'left') return [entity.cx - entity.radius, entity.cy];
+    if (anchor === 'right') return [entity.cx + entity.radius, entity.cy];
+    if (anchor === 'top') return [entity.cx, entity.cy + entity.radius];
+    if (anchor === 'bottom') return [entity.cx, entity.cy - entity.radius];
+    return [entity.cx, entity.cy];
+  }
+
+  if (entity.kind === 'polygon') {
+    if (anchor === 'left') return [entity.cx - entity.radius, entity.cy];
+    if (anchor === 'right') return [entity.cx + entity.radius, entity.cy];
+    if (anchor === 'top') return [entity.cx, entity.cy + entity.radius];
+    if (anchor === 'bottom') return [entity.cx, entity.cy - entity.radius];
+    return [entity.cx, entity.cy];
+  }
+
+  if (entity.kind === 'ellipse' || entity.kind === 'elliptical-arc') {
+    const rot = entity.rotationDeg ?? 0;
+    if (anchor === 'left') return rotatePoint2D(entity.cx - entity.rx, entity.cy, entity.cx, entity.cy, rot);
+    if (anchor === 'right') return rotatePoint2D(entity.cx + entity.rx, entity.cy, entity.cx, entity.cy, rot);
+    if (anchor === 'top') return rotatePoint2D(entity.cx, entity.cy + entity.ry, entity.cx, entity.cy, rot);
+    if (anchor === 'bottom') return rotatePoint2D(entity.cx, entity.cy - entity.ry, entity.cx, entity.cy, rot);
+    return [entity.cx, entity.cy];
+  }
+
+  if (entity.kind === 'line' || entity.kind === 'slot') {
+    if (anchor === 'start') return [entity.x1, entity.y1];
+    if (anchor === 'end') return [entity.x2, entity.y2];
+    return [(entity.x1 + entity.x2) / 2, (entity.y1 + entity.y2) / 2];
+  }
+
+  if (entity.kind === 'arc') {
+    if (anchor === 'start') return [entity.x1, entity.y1];
+    if (anchor === 'end') return [entity.x2, entity.y2];
+    if (anchor === 'mid') return [entity.mx, entity.my];
+    const arc = computeArcFromThreePoints(
+      entity.x1,
+      entity.y1,
+      entity.mx,
+      entity.my,
+      entity.x2,
+      entity.y2,
+    );
+    return arc ? [arc.cx, arc.cy] : [entity.mx, entity.my];
+  }
+
+  if (entity.kind === 'point' || entity.kind === 'text') {
+    return [entity.x, entity.y];
+  }
+
+  if (entity.kind === 'conic') {
+    if (anchor === 'start') return [entity.x1, entity.y1];
+    if (anchor === 'end') return [entity.x2, entity.y2];
+    return [entity.cx, entity.cy];
+  }
+
+  if (entity.kind === 'spline' || entity.kind === 'bezier') {
+    if (entity.points.length === 0) return null;
+    if (anchor === 'start') return entity.points[0];
+    if (anchor === 'end') return entity.points[entity.points.length - 1];
+    const sum = entity.points.reduce(
+      (acc, p) => [acc[0] + p[0], acc[1] + p[1]],
+      [0, 0],
+    );
+    return [sum[0] / entity.points.length, sum[1] / entity.points.length];
+  }
+
+  return null;
+}
+
+export function translateSketchEntityBy(
+  entity: SketchEntity,
+  dx: number,
+  dy: number,
+): SketchEntity {
+  if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return entity;
+  switch (entity.kind) {
+    case 'rectangle':
+    case 'circle':
+    case 'polygon':
+    case 'ellipse':
+    case 'elliptical-arc':
+      return { ...entity, cx: entity.cx + dx, cy: entity.cy + dy };
+    case 'line':
+    case 'slot':
+      return {
+        ...entity,
+        x1: entity.x1 + dx,
+        y1: entity.y1 + dy,
+        x2: entity.x2 + dx,
+        y2: entity.y2 + dy,
+      };
+    case 'arc':
+      return {
+        ...entity,
+        x1: entity.x1 + dx,
+        y1: entity.y1 + dy,
+        mx: entity.mx + dx,
+        my: entity.my + dy,
+        x2: entity.x2 + dx,
+        y2: entity.y2 + dy,
+      };
+    case 'conic':
+      return {
+        ...entity,
+        x1: entity.x1 + dx,
+        y1: entity.y1 + dy,
+        cx: entity.cx + dx,
+        cy: entity.cy + dy,
+        x2: entity.x2 + dx,
+        y2: entity.y2 + dy,
+      };
+    case 'point':
+    case 'text':
+      return { ...entity, x: entity.x + dx, y: entity.y + dy };
+    case 'spline':
+    case 'bezier':
+      return {
+        ...entity,
+        points: entity.points.map(([px, py]) => [px + dx, py + dy]),
+      };
+  }
+}
+
+export function applyInterEntityDimension(
+  entityA: SketchEntity | null | undefined,
+  entityB: SketchEntity,
+  dim: Pick<SketchDimension, 'kind' | 'entityId' | 'anchorA' | 'anchorB'>,
+  targetVal: number,
+): SketchEntity {
+  if (!Number.isFinite(targetVal)) return entityB;
+  const ptA: [number, number] | null =
+    dim.entityId === '__origin__'
+      ? [0, 0]
+      : getEntityAnchorPoint(entityA, dim.anchorA ?? 'center');
+  const ptB = getEntityAnchorPoint(entityB, dim.anchorB ?? 'center');
+  if (!ptA || !ptB) return entityB;
+
+  if (dim.kind === 'distance-x') {
+    const sign = targetVal < 0 ? -1 : ptB[0] >= ptA[0] ? 1 : -1;
+    const desiredX = ptA[0] + sign * Math.abs(targetVal);
+    return translateSketchEntityBy(entityB, desiredX - ptB[0], 0);
+  }
+
+  if (dim.kind === 'distance-y') {
+    const sign = targetVal < 0 ? -1 : ptB[1] >= ptA[1] ? 1 : -1;
+    const desiredY = ptA[1] + sign * Math.abs(targetVal);
+    return translateSketchEntityBy(entityB, 0, desiredY - ptB[1]);
+  }
+
+  if (dim.kind === 'point-distance') {
+    const d = Math.max(0, Math.abs(targetVal));
+    const vx = ptB[0] - ptA[0];
+    const vy = ptB[1] - ptA[1];
+    const cur = Math.hypot(vx, vy);
+    const ux = cur > 1e-6 ? vx / cur : 1;
+    const uy = cur > 1e-6 ? vy / cur : 0;
+    const desiredX = ptA[0] + ux * d;
+    const desiredY = ptA[1] + uy * d;
+    return translateSketchEntityBy(entityB, desiredX - ptB[0], desiredY - ptB[1]);
+  }
+
+  return entityB;
+}
+
 export function resolveSketchEntitiesWithDimensions(
   sketch: SketchFeature,
   globalScope: Record<string, number> = {},
@@ -862,12 +1071,29 @@ export function resolveSketchEntitiesWithDimensions(
   }
 
   for (const dim of sketch.dimensions ?? []) {
-    const targetEnt = resolvedMap.get(dim.entityId);
-    if (!targetEnt) continue;
     const cleanExpr = dim.expression.trim().replace(/^=/, '');
     const evalRes = evaluateExpression(cleanExpr, localScope);
     const val = 'value' in evalRes ? evalRes.value : dim.value;
-    if (Number.isFinite(val) && val > 0) {
+    if (!Number.isFinite(val)) continue;
+
+    if (isInterEntityDimensionKind(dim.kind) && dim.entityBId) {
+      const entityB = resolvedMap.get(dim.entityBId);
+      if (!entityB) continue;
+      const entityA =
+        dim.entityId === '__origin__'
+          ? null
+          : resolvedMap.get(dim.entityId) ?? null;
+      if (dim.entityId !== '__origin__' && !entityA) continue;
+      resolvedMap.set(
+        dim.entityBId,
+        applyInterEntityDimension(entityA, entityB, dim, val),
+      );
+      continue;
+    }
+
+    const targetEnt = resolvedMap.get(dim.entityId);
+    if (!targetEnt) continue;
+    if (val > 0) {
       resolvedMap.set(
         dim.entityId,
         applyDimensionValueToEntity(targetEnt, dim.kind, val),

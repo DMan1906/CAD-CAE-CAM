@@ -9,7 +9,9 @@ import {
   computeCornerRectangle,
   computeMidpointLineEndpoints,
   computeTangentArcFromPoint,
+  getEntityAnchorPoint,
   getOriginPlaneFrame,
+  isInterEntityDimensionKind,
   resolveSketchEntitiesWithDimensions,
   sampleEntityPoints2D,
   worldToPlane2D,
@@ -17,6 +19,7 @@ import {
 import { useCadStore } from '../../store/useCadStore';
 import { evaluateExpression } from '../../utils/expressionEval';
 import type {
+  SketchAnchorKind,
   SketchArcEntity,
   SketchBezierEntity,
   SketchCircleEntity,
@@ -47,16 +50,30 @@ interface SketchCanvas3DProps {
   onHudUpdate: (hud: SketchHudState | null) => void;
 }
 
+export interface DimensionAnchorHit {
+  entityId: string;
+  anchor: SketchAnchorKind;
+  point: [number, number];
+  label: string;
+  edgeOrientation?: 'horizontal' | 'vertical';
+}
+
 interface DimensionHitCandidate {
   entity: SketchEntity;
   kind: SketchDimensionKind;
   currentValue: number;
   labelPos: [number, number];
+  anchor?: SketchAnchorKind;
+  anchorPoint?: [number, number];
+  edgeOrientation?: 'horizontal' | 'vertical';
 }
 
 interface EditingDimDraft {
   id: string;
   entityId: string;
+  entityBId?: string;
+  anchorA?: SketchAnchorKind;
+  anchorB?: SketchAnchorKind;
   kind: SketchDimensionKind;
   expression: string;
   labelPos: [number, number];
@@ -237,6 +254,155 @@ function rotate2DAround(
   return [cx + du * cos - dv * sin, cy + du * sin + dv * cos];
 }
 
+export function findDimensionAnchor(
+  entities: SketchEntity[],
+  u: number,
+  v: number,
+  hitTolerance = 8.0,
+): DimensionAnchorHit | null {
+  let best: DimensionAnchorHit | null = null;
+  let bestDist = hitTolerance;
+
+  const originDist = Math.hypot(u, v);
+  if (originDist < hitTolerance * 0.7) {
+    bestDist = originDist;
+    best = {
+      entityId: '__origin__',
+      anchor: 'origin',
+      point: [0, 0],
+      label: 'Origin (0,0)',
+    };
+  }
+
+  const considerPt = (
+    entityId: string,
+    anchor: SketchAnchorKind,
+    pt: [number, number],
+    label: string,
+    bias = 1,
+    edgeOrientation?: 'horizontal' | 'vertical',
+  ) => {
+    const d = Math.hypot(u - pt[0], v - pt[1]) * bias;
+    if (d < bestDist) {
+      bestDist = d;
+      best = { entityId, anchor, point: pt, label, edgeOrientation };
+    }
+  };
+
+  for (const ent of entities) {
+    if (ent.kind === 'point' || ent.kind === 'text') {
+      considerPt(ent.id, 'center', [ent.x, ent.y], ent.kind, 0.85);
+    } else if (ent.kind === 'circle') {
+      considerPt(ent.id, 'center', [ent.cx, ent.cy], 'Circle center', 0.85);
+      const ringD = Math.abs(Math.hypot(u - ent.cx, v - ent.cy) - ent.radius);
+      if (ringD < bestDist) {
+        bestDist = ringD;
+        best = {
+          entityId: ent.id,
+          anchor: 'center',
+          point: [ent.cx, ent.cy],
+          label: 'Circle center',
+        };
+      }
+    } else if (ent.kind === 'rectangle') {
+      const rot = ent.rotationDeg ?? 0;
+      const [lu, lv] = rotate2DAround(u, v, ent.cx, ent.cy, -rot);
+      const hw = ent.width / 2;
+      const hh = ent.height / 2;
+      considerPt(ent.id, 'center', [ent.cx, ent.cy], 'Rect center', 0.85);
+      const edges: Array<{
+        anchor: SketchAnchorKind;
+        d: number;
+        pt: [number, number];
+        orient: 'horizontal' | 'vertical';
+        label: string;
+      }> = [
+        {
+          anchor: 'top',
+          d: distPointToSegment(lu, lv, ent.cx - hw, ent.cy + hh, ent.cx + hw, ent.cy + hh),
+          pt: rotate2DAround(ent.cx, ent.cy + hh, ent.cx, ent.cy, rot),
+          orient: 'horizontal',
+          label: 'Rect top edge',
+        },
+        {
+          anchor: 'bottom',
+          d: distPointToSegment(lu, lv, ent.cx - hw, ent.cy - hh, ent.cx + hw, ent.cy - hh),
+          pt: rotate2DAround(ent.cx, ent.cy - hh, ent.cx, ent.cy, rot),
+          orient: 'horizontal',
+          label: 'Rect bottom edge',
+        },
+        {
+          anchor: 'left',
+          d: distPointToSegment(lu, lv, ent.cx - hw, ent.cy - hh, ent.cx - hw, ent.cy + hh),
+          pt: rotate2DAround(ent.cx - hw, ent.cy, ent.cx, ent.cy, rot),
+          orient: 'vertical',
+          label: 'Rect left edge',
+        },
+        {
+          anchor: 'right',
+          d: distPointToSegment(lu, lv, ent.cx + hw, ent.cy - hh, ent.cx + hw, ent.cy + hh),
+          pt: rotate2DAround(ent.cx + hw, ent.cy, ent.cx, ent.cy, rot),
+          orient: 'vertical',
+          label: 'Rect right edge',
+        },
+      ];
+      for (const edge of edges) {
+        if (edge.d < bestDist) {
+          bestDist = edge.d;
+          best = {
+            entityId: ent.id,
+            anchor: edge.anchor,
+            point: edge.pt,
+            label: edge.label,
+            edgeOrientation: edge.orient,
+          };
+        }
+      }
+    } else if (ent.kind === 'line') {
+      considerPt(ent.id, 'start', [ent.x1, ent.y1], 'Line start', 0.85);
+      considerPt(ent.id, 'end', [ent.x2, ent.y2], 'Line end', 0.85);
+      const orient: 'horizontal' | 'vertical' | undefined =
+        Math.abs(ent.y2 - ent.y1) < 1e-3
+          ? 'horizontal'
+          : Math.abs(ent.x2 - ent.x1) < 1e-3
+            ? 'vertical'
+            : undefined;
+      const dSeg = distPointToSegment(u, v, ent.x1, ent.y1, ent.x2, ent.y2);
+      if (dSeg < bestDist) {
+        bestDist = dSeg;
+        best = {
+          entityId: ent.id,
+          anchor: 'mid',
+          point: [(ent.x1 + ent.x2) / 2, (ent.y1 + ent.y2) / 2],
+          label: 'Line midpoint',
+          edgeOrientation: orient,
+        };
+      }
+    } else if (ent.kind === 'slot') {
+      considerPt(ent.id, 'start', [ent.x1, ent.y1], 'Slot start', 0.9);
+      considerPt(ent.id, 'end', [ent.x2, ent.y2], 'Slot end', 0.9);
+      considerPt(
+        ent.id,
+        'center',
+        [(ent.x1 + ent.x2) / 2, (ent.y1 + ent.y2) / 2],
+        'Slot center',
+        0.95,
+      );
+    } else if (ent.kind === 'polygon' || ent.kind === 'ellipse' || ent.kind === 'elliptical-arc') {
+      considerPt(ent.id, 'center', [ent.cx, ent.cy], `${ent.kind} center`, 0.9);
+    } else if (ent.kind === 'arc') {
+      considerPt(ent.id, 'start', [ent.x1, ent.y1], 'Arc start', 0.9);
+      considerPt(ent.id, 'end', [ent.x2, ent.y2], 'Arc end', 0.9);
+      const arc = computeArcFromThreePoints(ent.x1, ent.y1, ent.mx, ent.my, ent.x2, ent.y2);
+      if (arc) {
+        considerPt(ent.id, 'center', [arc.cx, arc.cy], 'Arc center', 0.9);
+      }
+    }
+  }
+
+  return best;
+}
+
 export function findDimensionCandidate(
   entities: SketchEntity[],
   existingDims: SketchDimension[],
@@ -293,6 +459,7 @@ export function findDimensionCandidate(
         bestDist = d;
         if (minH <= minV) {
           const sign = dTop <= dBottom ? 1 : -1;
+          const edgeAnchor: SketchAnchorKind = dTop <= dBottom ? 'top' : 'bottom';
           best = {
             entity: ent,
             kind: 'rect-width',
@@ -304,9 +471,13 @@ export function findDimensionCandidate(
               ent.cy,
               rot,
             ),
+            anchor: edgeAnchor,
+            anchorPoint: rotate2DAround(ent.cx, ent.cy + sign * hh, ent.cx, ent.cy, rot),
+            edgeOrientation: 'horizontal',
           };
         } else {
           const sign = dRight <= dLeft ? 1 : -1;
+          const edgeAnchor: SketchAnchorKind = dRight <= dLeft ? 'right' : 'left';
           best = {
             entity: ent,
             kind: 'rect-height',
@@ -318,6 +489,9 @@ export function findDimensionCandidate(
               ent.cy,
               rot,
             ),
+            anchor: edgeAnchor,
+            anchorPoint: rotate2DAround(ent.cx + sign * hw, ent.cy, ent.cx, ent.cy, rot),
+            edgeOrientation: 'vertical',
           };
         }
       }
@@ -344,6 +518,8 @@ export function findDimensionCandidate(
           kind,
           currentValue: kind === 'circle-radius' ? ent.radius : ent.radius * 2,
           labelPos: [ent.cx + ent.radius * 0.7 + 7, ent.cy + ent.radius * 0.7 + 5],
+          anchor: 'center',
+          anchorPoint: [ent.cx, ent.cy],
         };
       }
     } else if (ent.kind === 'line') {
@@ -355,11 +531,20 @@ export function findDimensionCandidate(
         const my = (ent.y1 + ent.y2) / 2;
         const nx = len > 1e-6 ? -(ent.y2 - ent.y1) / len : 0;
         const ny = len > 1e-6 ? (ent.x2 - ent.x1) / len : 1;
+        const edgeOrientation: 'horizontal' | 'vertical' | undefined =
+          Math.abs(ent.y2 - ent.y1) < 1e-3
+            ? 'horizontal'
+            : Math.abs(ent.x2 - ent.x1) < 1e-3
+              ? 'vertical'
+              : undefined;
         best = {
           entity: ent,
           kind: 'line-length',
           currentValue: len,
           labelPos: [mx + nx * 7, my + ny * 7],
+          anchor: 'mid',
+          anchorPoint: [mx, my],
+          edgeOrientation,
         };
       }
     } else if (ent.kind === 'arc') {
@@ -466,9 +651,58 @@ export function getDimensionVisualGeometry(
   leaderPoints: Array<[number, number]>;
   prefix: string;
 } | null {
+  const off = dim.offsetMm || 8;
+
+  if (isInterEntityDimensionKind(dim.kind) && dim.entityBId) {
+    const entityA =
+      dim.entityId === '__origin__'
+        ? null
+        : entities.find((e) => e.id === dim.entityId) ?? null;
+    const entityB = entities.find((e) => e.id === dim.entityBId) ?? null;
+    if (!entityB || (dim.entityId !== '__origin__' && !entityA)) return null;
+    const ptA =
+      dim.entityId === '__origin__'
+        ? ([0, 0] as [number, number])
+        : getEntityAnchorPoint(entityA, dim.anchorA ?? 'center') ?? dim.pointA;
+    const ptB =
+      getEntityAnchorPoint(entityB, dim.anchorB ?? 'center') ?? dim.pointB;
+    if (!ptA || !ptB) return null;
+
+    if (dim.kind === 'distance-x') {
+      const yLevel = Math.max(ptA[1], ptB[1]) + off;
+      return {
+        labelPos: [(ptA[0] + ptB[0]) / 2, yLevel],
+        leaderPoints: [ptA, [ptA[0], yLevel], [ptB[0], yLevel], ptB],
+        prefix: 'ΔX ',
+      };
+    }
+    if (dim.kind === 'distance-y') {
+      const xLevel = Math.max(ptA[0], ptB[0]) + off;
+      return {
+        labelPos: [xLevel, (ptA[1] + ptB[1]) / 2],
+        leaderPoints: [ptA, [xLevel, ptA[1]], [xLevel, ptB[1]], ptB],
+        prefix: 'ΔY ',
+      };
+    }
+    const dx = ptB[0] - ptA[0];
+    const dy = ptB[1] - ptA[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = (-dy / len) * (off * 0.6);
+    const ny = (dx / len) * (off * 0.6);
+    return {
+      labelPos: [(ptA[0] + ptB[0]) / 2 + nx, (ptA[1] + ptB[1]) / 2 + ny],
+      leaderPoints: [
+        ptA,
+        [ptA[0] + nx, ptA[1] + ny],
+        [ptB[0] + nx, ptB[1] + ny],
+        ptB,
+      ],
+      prefix: 'Dist ',
+    };
+  }
+
   const ent = entities.find((e) => e.id === dim.entityId);
   if (!ent) return null;
-  const off = dim.offsetMm || 7;
 
   if (ent.kind === 'rectangle') {
     const hw = ent.width / 2;
@@ -754,6 +988,8 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
   } | null>(null);
   const [draftPoints, setDraftPoints] = useState<Array<[number, number]>>([]);
   const [dimHover, setDimHover] = useState<DimensionHitCandidate | null>(null);
+  const [dimFirstPick, setDimFirstPick] = useState<DimensionAnchorHit | null>(null);
+  const [dimHoverAnchor, setDimHoverAnchor] = useState<DimensionAnchorHit | null>(null);
   const [editingDim, setEditingDim] = useState<EditingDimDraft | null>(null);
   const [dragTarget, setDragTarget] = useState<DragTarget | null>(null);
   const dimInputRef = useRef<HTMLInputElement | null>(null);
@@ -779,6 +1015,8 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
   useEffect(() => {
     setDraftPoints([]);
     setDimHover(null);
+    setDimFirstPick(null);
+    setDimHoverAnchor(null);
     setDragTarget(null);
     setIsDraggingSketchEntity(false);
   }, [activeSketchId, sketchTool, setIsDraggingSketchEntity]);
@@ -787,12 +1025,15 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
     if (!activeSketchId) {
       onHudUpdate(null);
       setEditingDim(null);
+      setDimFirstPick(null);
       return;
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setDraftPoints([]);
         setEditingDim(null);
+        setDimFirstPick(null);
+        setDimHoverAnchor(null);
         setDragTarget(null);
         setIsDraggingSketchEntity(false);
       }
@@ -1280,6 +1521,12 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
         ? camera.position.distanceTo(new THREE.Vector3(...activeFrame.origin))
         : camera.position.length();
       const pickTol = Math.max(5.5, Math.min(30, camDist * 0.06));
+      const anchorHit = findDimensionAnchor(
+        activeResolvedEntities,
+        snapped.rawU,
+        snapped.rawV,
+        pickTol,
+      );
       const cand = findDimensionCandidate(
         activeResolvedEntities,
         activeSketch.dimensions ?? [],
@@ -1288,13 +1535,28 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
         pickTol,
       );
       setDimHover(cand);
+      setDimHoverAnchor(anchorHit);
+
+      let dimMsg =
+        'Click 1 entity to size it, or click 2 entities / Origin (0,0) to set distance';
+      if (dimFirstPick && anchorHit && anchorHit.entityId !== dimFirstPick.entityId) {
+        const dx = anchorHit.point[0] - dimFirstPick.point[0];
+        const dy = anchorHit.point[1] - dimFirstPick.point[1];
+        const d = Math.hypot(dx, dy);
+        dimMsg = `${dimFirstPick.label} → ${anchorHit.label}: Dist ${d.toFixed(1)} | ΔX ${Math.abs(dx).toFixed(1)} | ΔY ${Math.abs(dy).toFixed(1)} mm (Click to set)`;
+      } else if (dimFirstPick) {
+        dimMsg = `From ${dimFirstPick.label}: click a 2nd entity, edge, center, or Origin`;
+      } else if (anchorHit?.entityId === '__origin__') {
+        dimMsg = 'Origin (0,0) — click to measure from Origin';
+      } else if (cand) {
+        dimMsg = `Smart Dim: ${cand.kind.replace('-', ' ')} (${cand.currentValue.toFixed(1)} mm) — Click to edit or pick 2nd entity for distance`;
+      }
+
       onHudUpdate({
         u: snapped.u,
         v: snapped.v,
         snapKind: snapped.snapKind,
-        dimensionText: cand
-          ? `Smart Dim: ${cand.kind.replace('-', ' ')} (${cand.currentValue.toFixed(1)} mm) — Click to edit`
-          : 'Click any Line, Rectangle edge, Circle, Arc, Slot, Polygon, or Ellipse to dimension',
+        dimensionText: dimMsg,
       });
       return;
     }
@@ -1327,6 +1589,12 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
         ? camera.position.distanceTo(new THREE.Vector3(...activeFrame.origin))
         : camera.position.length();
       const pickTol = Math.max(5.5, Math.min(30, camDist * 0.06));
+      const anchorHit = findDimensionAnchor(
+        activeResolvedEntities,
+        rawU,
+        rawV,
+        pickTol,
+      );
       const cand = findDimensionCandidate(
         activeResolvedEntities,
         activeSketch.dimensions ?? [],
@@ -1334,10 +1602,100 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
         rawV,
         pickTol,
       );
+
+      const secondPick: DimensionAnchorHit | null =
+        anchorHit && anchorHit.entityId !== dimFirstPick?.entityId
+          ? anchorHit
+          : cand && cand.entity.id !== dimFirstPick?.entityId
+            ? {
+                entityId: cand.entity.id,
+                anchor: cand.anchor ?? 'center',
+                point: cand.anchorPoint ?? cand.labelPos,
+                label: cand.entity.kind,
+                edgeOrientation: cand.edgeOrientation,
+              }
+            : null;
+
+      // Second click on another sketch part or Origin -> Inter-Entity Distance (Dist / ΔX / ΔY)
+      if (dimFirstPick && secondPick && secondPick.entityId !== dimFirstPick.entityId) {
+        const swapForOrigin = secondPick.entityId === '__origin__';
+        const refA = swapForOrigin ? secondPick : dimFirstPick;
+        const refB = swapForOrigin ? dimFirstPick : secondPick;
+        const dx = refB.point[0] - refA.point[0];
+        const dy = refB.point[1] - refA.point[1];
+        const absDx = Math.abs(dx);
+        const absDy = Math.abs(dy);
+
+        let kind: SketchDimensionKind = 'point-distance';
+        if (refA.edgeOrientation === 'vertical' && refB.edgeOrientation === 'vertical') {
+          kind = 'distance-x';
+        } else if (refA.edgeOrientation === 'horizontal' && refB.edgeOrientation === 'horizontal') {
+          kind = 'distance-y';
+        } else if (absDx > absDy * 2.5) {
+          kind = 'distance-x';
+        } else if (absDy > absDx * 2.5) {
+          kind = 'distance-y';
+        }
+
+        const curVal =
+          kind === 'distance-x'
+            ? absDx
+            : kind === 'distance-y'
+              ? absDy
+              : Math.hypot(dx, dy);
+
+        const existing = (activeSketch.dimensions ?? []).find(
+          (d) =>
+            d.entityId === refA.entityId &&
+            d.entityBId === refB.entityId &&
+            d.anchorA === refA.anchor &&
+            d.anchorB === refB.anchor &&
+            d.kind === kind,
+        );
+
+        setEditingDim({
+          id: existing?.id ?? createId('dim'),
+          entityId: refA.entityId,
+          entityBId: refB.entityId,
+          anchorA: refA.anchor,
+          anchorB: refB.anchor,
+          kind,
+          expression: existing?.expression ?? String(Number(curVal.toFixed(2))),
+          labelPos: [
+            (refA.point[0] + refB.point[0]) / 2,
+            (refA.point[1] + refB.point[1]) / 2 + 8,
+          ],
+          isNew: !existing,
+        });
+        setDimFirstPick(null);
+        setSelectedSketchEntityId(
+          refB.entityId === '__origin__' ? refA.entityId : refB.entityId,
+        );
+        return;
+      }
+
+      // First click on Origin or standalone Point -> start 2-click distance mode
+      if (
+        anchorHit &&
+        (anchorHit.entityId === '__origin__' ||
+          activeResolvedEntities.find((ent) => ent.id === anchorHit.entityId)?.kind === 'point')
+      ) {
+        setDimFirstPick(anchorHit);
+        setEditingDim(null);
+        return;
+      }
+
       if (cand) {
         const existing = (activeSketch.dimensions ?? []).find(
           (d) => d.entityId === cand.entity.id && d.kind === cand.kind,
         );
+        setDimFirstPick({
+          entityId: cand.entity.id,
+          anchor: cand.anchor ?? 'center',
+          point: cand.anchorPoint ?? cand.labelPos,
+          label: cand.entity.kind,
+          edgeOrientation: cand.edgeOrientation,
+        });
         setEditingDim({
           id: existing?.id ?? createId('dim'),
           entityId: cand.entity.id,
@@ -1350,6 +1708,7 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
         setSelectedSketchEntityId(cand.entity.id);
       } else {
         setEditingDim(null);
+        setDimFirstPick(null);
       }
       return;
     }
@@ -1781,16 +2140,44 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
     if (!activeSketch || !editingDim) return;
     const clean = editingDim.expression.trim().replace(/^=/, '');
     const res = evaluateExpression(clean, activeLocalScope);
-    const val = 'value' in res && res.value > 0 ? res.value : 10;
+    const isInter =
+      isInterEntityDimensionKind(editingDim.kind) && Boolean(editingDim.entityBId);
+    const val =
+      'value' in res && Number.isFinite(res.value) && (isInter || res.value > 0)
+        ? res.value
+        : isInter
+          ? 0
+          : 10;
+    const entA =
+      editingDim.entityId === '__origin__'
+        ? null
+        : activeResolvedEntities.find((e) => e.id === editingDim.entityId) ?? null;
+    const entB = editingDim.entityBId
+      ? activeResolvedEntities.find((e) => e.id === editingDim.entityBId) ?? null
+      : null;
+    const pA =
+      editingDim.entityId === '__origin__'
+        ? ([0, 0] as [number, number])
+        : getEntityAnchorPoint(entA, editingDim.anchorA ?? 'center') ?? undefined;
+    const pB = entB
+      ? getEntityAnchorPoint(entB, editingDim.anchorB ?? 'center') ?? undefined
+      : undefined;
+
     upsertSketchDimension(activeSketch.id, {
       id: editingDim.id,
       kind: editingDim.kind,
       entityId: editingDim.entityId,
+      entityBId: editingDim.entityBId,
+      anchorA: editingDim.anchorA,
+      anchorB: editingDim.anchorB,
+      pointA: pA,
+      pointB: pB,
       expression: clean || String(val),
       value: val,
       offsetMm: 8,
     });
     setEditingDim(null);
+    setDimFirstPick(null);
   };
 
   const editingEvalPreview = useMemo(() => {
@@ -1855,6 +2242,8 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
               }
               setDraftPoints([]);
               setEditingDim(null);
+              setDimFirstPick(null);
+              setDimHoverAnchor(null);
             }}
           >
             <planeGeometry args={[2000, 2000]} />
@@ -1980,6 +2369,9 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
                           setEditingDim({
                             id: dim.id,
                             entityId: dim.entityId,
+                            entityBId: dim.entityBId,
+                            anchorA: dim.anchorA,
+                            anchorB: dim.anchorB,
                             kind: dim.kind,
                             expression: dim.expression,
                             labelPos: vis.labelPos,
@@ -2038,8 +2430,78 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
                     ? 'Ø'
                     : editingDim.kind === 'circle-radius'
                       ? 'R'
-                      : 'Dim'}
+                      : editingDim.kind === 'distance-x'
+                        ? 'ΔX'
+                        : editingDim.kind === 'distance-y'
+                          ? 'ΔY'
+                          : editingDim.kind === 'point-distance'
+                            ? 'Dist'
+                            : 'Dim'}
                 </span>
+                {isInterEntityDimensionKind(editingDim.kind) &&
+                  editingDim.entityBId && (
+                    <div className="flex items-center gap-0.5">
+                      {(
+                        [
+                          { id: 'point-distance', label: 'Dist' },
+                          { id: 'distance-x', label: 'ΔX' },
+                          { id: 'distance-y', label: 'ΔY' },
+                        ] as const
+                      ).map((mode) => (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => {
+                            const entA =
+                              editingDim.entityId === '__origin__'
+                                ? null
+                                : activeResolvedEntities.find(
+                                    (e) => e.id === editingDim.entityId,
+                                  ) ?? null;
+                            const entB =
+                              activeResolvedEntities.find(
+                                (e) => e.id === editingDim.entityBId,
+                              ) ?? null;
+                            const ptA =
+                              editingDim.entityId === '__origin__'
+                                ? ([0, 0] as [number, number])
+                                : getEntityAnchorPoint(
+                                    entA,
+                                    editingDim.anchorA ?? 'center',
+                                  );
+                            const ptB = getEntityAnchorPoint(
+                              entB,
+                              editingDim.anchorB ?? 'center',
+                            );
+                            let nextExpr = editingDim.expression;
+                            if (ptA && ptB && !Number.isNaN(Number(editingDim.expression))) {
+                              const dx = Math.abs(ptB[0] - ptA[0]);
+                              const dy = Math.abs(ptB[1] - ptA[1]);
+                              const nextVal =
+                                mode.id === 'distance-x'
+                                  ? dx
+                                  : mode.id === 'distance-y'
+                                    ? dy
+                                    : Math.hypot(dx, dy);
+                              nextExpr = String(Number(nextVal.toFixed(2)));
+                            }
+                            setEditingDim({
+                              ...editingDim,
+                              kind: mode.id,
+                              expression: nextExpr,
+                            });
+                          }}
+                          className={`rounded border px-1 py-0.5 text-[9px] font-semibold cursor-pointer ${
+                            editingDim.kind === mode.id
+                              ? 'border-pink-400 bg-pink-600/35 text-white'
+                              : 'border-[#2a303c] bg-[#0f1115] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 {(editingDim.kind === 'circle-diameter' ||
                   editingDim.kind === 'circle-radius') && (
                   <button
@@ -2109,13 +2571,45 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEditingDim(null)}
+                  onClick={() => {
+                    setEditingDim(null);
+                    setDimFirstPick(null);
+                  }}
                   className="rounded px-1 py-0.5 text-slate-400 hover:text-white cursor-pointer"
                 >
                   ×
                 </button>
               </form>
             </Html>
+          )}
+
+          {/* 2-Click Smart Dimension First Anchor & Rubber-Band Preview */}
+          {sketchTool === 'dimension' && dimFirstPick && (
+            <group>
+              <mesh position={[dimFirstPick.point[0], dimFirstPick.point[1], 0.24]}>
+                <circleGeometry args={[1.6, 20]} />
+                <meshBasicMaterial color="#ec4899" side={THREE.DoubleSide} />
+              </mesh>
+              {dimHoverAnchor &&
+                dimHoverAnchor.entityId !== dimFirstPick.entityId && (
+                  <>
+                    <mesh
+                      position={[
+                        dimHoverAnchor.point[0],
+                        dimHoverAnchor.point[1],
+                        0.24,
+                      ]}
+                    >
+                      <ringGeometry args={[1.2, 2.0, 20]} />
+                      <meshBasicMaterial color="#f472b6" side={THREE.DoubleSide} />
+                    </mesh>
+                    <LeaderPolyline
+                      points={[dimFirstPick.point, dimHoverAnchor.point]}
+                      color="#f472b6"
+                    />
+                  </>
+                )}
+            </group>
           )}
 
           {/* Live Drawing Rubber-band Preview */}

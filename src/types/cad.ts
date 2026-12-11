@@ -108,11 +108,24 @@ export type SketchDimensionKind =
   | 'circle-diameter'
   | 'arc-radius'
   | 'point-distance'
+  | 'distance-x'
+  | 'distance-y'
   | 'polygon-radius'
   | 'ellipse-rx'
   | 'ellipse-ry'
   | 'slot-width'
   | 'slot-length';
+
+export type SketchAnchorKind =
+  | 'origin'
+  | 'center'
+  | 'start'
+  | 'end'
+  | 'mid'
+  | 'left'
+  | 'right'
+  | 'top'
+  | 'bottom';
 
 export interface SketchDimension {
   id: string;
@@ -124,6 +137,8 @@ export interface SketchDimension {
   pointA?: [number, number];
   pointB?: [number, number];
   entityBId?: string;
+  anchorA?: SketchAnchorKind;
+  anchorB?: SketchAnchorKind;
 }
 
 export type SketchPlaneRef =

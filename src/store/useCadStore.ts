@@ -38,11 +38,13 @@ import { cadClient } from '../kernel/cadClient';
 import type { SerializedBodyMesh } from '../kernel/protocol';
 import {
   applyDimensionValueToEntity,
+  applyInterEntityDimension,
   createMirrorSketchEntity,
   createOffsetSketchEntity,
   createPatternSketchEntities,
   getOriginPlaneFrame,
   insertControlPointOnCurve,
+  isInterEntityDimensionKind,
 } from '../sketch/planeMath';
 import { newtonSketchSolver } from '../sketch/solver/newtonSolver';
 import type { SketchEntity2D as SolverEntity2D } from '../sketch/solver/types';
@@ -3845,36 +3847,54 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
         }
         const cleanExpr = dim.expression.trim().replace(/^=/, '');
         const evalRes = evaluateExpression(cleanExpr, localScope);
+        const isInter =
+          isInterEntityDimensionKind(dim.kind) && Boolean(dim.entityBId);
         const resolvedVal =
-          'value' in evalRes && evalRes.value > 0
+          'value' in evalRes &&
+          Number.isFinite(evalRes.value) &&
+          (isInter || evalRes.value > 0)
             ? evalRes.value
-            : Math.max(0.1, dim.value);
+            : isInter
+              ? dim.value
+              : Math.max(0.1, dim.value);
         const nextDim: SketchDimension = {
           ...dim,
           expression: cleanExpr || String(resolvedVal),
           value: resolvedVal,
         };
 
+        const matchesDim = (d: SketchDimension) =>
+          d.id === nextDim.id ||
+          (d.entityId === nextDim.entityId &&
+            (d.entityBId ?? '') === (nextDim.entityBId ?? '') &&
+            (d.anchorA ?? '') === (nextDim.anchorA ?? '') &&
+            (d.anchorB ?? '') === (nextDim.anchorB ?? '') &&
+            d.kind === nextDim.kind);
+
         const existing = feat.dimensions ?? [];
-        const hasDim = existing.some(
-          (d) =>
-            d.id === nextDim.id ||
-            (d.entityId === nextDim.entityId && d.kind === nextDim.kind),
-        );
+        const hasDim = existing.some(matchesDim);
         const nextDimensions = hasDim
-          ? existing.map((d) =>
-              d.id === nextDim.id ||
-              (d.entityId === nextDim.entityId && d.kind === nextDim.kind)
-                ? { ...nextDim, id: d.id }
-                : d,
-            )
+          ? existing.map((d) => (matchesDim(d) ? { ...nextDim, id: d.id } : d))
           : [...existing, nextDim];
 
-        const nextEntities = feat.entities.map((ent) =>
-          ent.id === nextDim.entityId
-            ? applyDimensionValueToEntity(ent, nextDim.kind, resolvedVal)
-            : ent,
-        );
+        let nextEntities = feat.entities;
+        if (isInter && nextDim.entityBId) {
+          const entityA =
+            nextDim.entityId === '__origin__'
+              ? null
+              : feat.entities.find((e) => e.id === nextDim.entityId) ?? null;
+          nextEntities = feat.entities.map((ent) =>
+            ent.id === nextDim.entityBId
+              ? applyInterEntityDimension(entityA, ent, nextDim, resolvedVal)
+              : ent,
+          );
+        } else {
+          nextEntities = feat.entities.map((ent) =>
+            ent.id === nextDim.entityId
+              ? applyDimensionValueToEntity(ent, nextDim.kind, resolvedVal)
+              : ent,
+          );
+        }
 
         return {
           ...feat,

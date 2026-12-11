@@ -65,7 +65,7 @@ const TOOL_GROUPS: Array<{
         label: 'Smart Dim',
         shortcut: 'D',
         icon: Ruler,
-        hint: 'Click any Line, Rect edge, Circle, or Arc to drive with a value or formula',
+        hint: 'Click 1 entity for size, or click 2 entities / Origin for Dist / ΔX / ΔY positioning',
       },
     ],
   },
@@ -922,7 +922,7 @@ export function SketchToolbarOverlay({ hud }: SketchToolbarOverlayProps) {
               ) : (
                 sketchTool === 'dimension' && (
                   <span className="font-medium text-pink-300">
-                    Smart Dim active: click any sketch edge, rect, circle, arc, slot, polygon, or ellipse
+                    Smart Dim active: click 1 entity for size, or click 2 entities / Origin (0,0) for distance
                   </span>
                 )
               )}

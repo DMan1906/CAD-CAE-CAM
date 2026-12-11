@@ -41,7 +41,10 @@ export function CameraRig({ cubeRef }: CameraRigProps) {
   const projectionMode = useCadStore((s) => s.projectionMode);
   const cameraCommand = useCadStore((s) => s.cameraCommand);
   const bodies = useCadStore((s) => s.bodies);
+  const activeSketchId = useCadStore((s) => s.activeSketchId);
+  const sketchTool = useCadStore((s) => s.sketchTool);
   const isDraggingSketchEntity = useCadStore((s) => s.isDraggingSketchEntity);
+  const lockLeftForSketch = activeSketchId !== null && sketchTool !== 'select';
 
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const perspRef = useRef<THREE.PerspectiveCamera>(null);
@@ -226,6 +229,19 @@ export function CameraRig({ cubeRef }: CameraRigProps) {
         ref={controlsRef}
         makeDefault
         enabled={!isDraggingSketchEntity}
+        mouseButtons={
+          lockLeftForSketch
+            ? {
+                LEFT: undefined as unknown as THREE.MOUSE,
+                MIDDLE: THREE.MOUSE.DOLLY,
+                RIGHT: THREE.MOUSE.ROTATE,
+              }
+            : {
+                LEFT: THREE.MOUSE.ROTATE,
+                MIDDLE: THREE.MOUSE.DOLLY,
+                RIGHT: THREE.MOUSE.PAN,
+              }
+        }
         enableDamping
         dampingFactor={0.08}
         target={[0, 0, 12]}

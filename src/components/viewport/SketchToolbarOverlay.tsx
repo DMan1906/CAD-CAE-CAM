@@ -915,10 +915,16 @@ export function SketchToolbarOverlay({ hud }: SketchToolbarOverlayProps) {
               <span className="rounded bg-[#1c2029] px-1.5 py-0.5 text-[10px] uppercase text-slate-400">
                 {hud.snapKind}
               </span>
-              {hud.dimensionText && (
+              {hud.dimensionText ? (
                 <span className="font-medium text-amber-300">
                   {hud.dimensionText}
                 </span>
+              ) : (
+                sketchTool === 'dimension' && (
+                  <span className="font-medium text-pink-300">
+                    Smart Dim active: click any sketch edge, rect, circle, arc, slot, polygon, or ellipse
+                  </span>
+                )
               )}
             </>
           ) : (

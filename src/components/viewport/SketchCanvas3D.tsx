@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Html } from '@react-three/drei';
-import type { ThreeEvent } from '@react-three/fiber';
+import { useThree, type ThreeEvent } from '@react-three/fiber';
 import {
   computeArcFromThreePoints,
   computeCenterPointArc,
@@ -221,46 +221,65 @@ function findNearestEntityId(
   return bestId;
 }
 
-function findDimensionCandidate(
+function rotate2DAround(
+  u: number,
+  v: number,
+  cx: number,
+  cy: number,
+  angleDeg: number,
+): [number, number] {
+  if (!angleDeg) return [u, v];
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const du = u - cx;
+  const dv = v - cy;
+  return [cx + du * cos - dv * sin, cy + du * sin + dv * cos];
+}
+
+export function findDimensionCandidate(
   entities: SketchEntity[],
   existingDims: SketchDimension[],
   u: number,
   v: number,
+  hitTolerance = 8.0,
 ): DimensionHitCandidate | null {
   let best: DimensionHitCandidate | null = null;
-  let bestDist = 5.0;
+  let bestDist = hitTolerance;
 
   for (const ent of entities) {
     if (ent.kind === 'rectangle') {
+      const rot = ent.rotationDeg ?? 0;
+      const [lu, lv] = rotate2DAround(u, v, ent.cx, ent.cy, -rot);
       const hw = ent.width / 2;
       const hh = ent.height / 2;
       const dTop = distPointToSegment(
-        u,
-        v,
+        lu,
+        lv,
         ent.cx - hw,
         ent.cy + hh,
         ent.cx + hw,
         ent.cy + hh,
       );
       const dBottom = distPointToSegment(
-        u,
-        v,
+        lu,
+        lv,
         ent.cx - hw,
         ent.cy - hh,
         ent.cx + hw,
         ent.cy - hh,
       );
       const dRight = distPointToSegment(
-        u,
-        v,
+        lu,
+        lv,
         ent.cx + hw,
         ent.cy - hh,
         ent.cx + hw,
         ent.cy + hh,
       );
       const dLeft = distPointToSegment(
-        u,
-        v,
+        lu,
+        lv,
         ent.cx - hw,
         ent.cy - hh,
         ent.cx - hw,
@@ -278,7 +297,13 @@ function findDimensionCandidate(
             entity: ent,
             kind: 'rect-width',
             currentValue: ent.width,
-            labelPos: [ent.cx, ent.cy + sign * (hh + 7)],
+            labelPos: rotate2DAround(
+              ent.cx,
+              ent.cy + sign * (hh + 7),
+              ent.cx,
+              ent.cy,
+              rot,
+            ),
           };
         } else {
           const sign = dRight <= dLeft ? 1 : -1;
@@ -286,16 +311,28 @@ function findDimensionCandidate(
             entity: ent,
             kind: 'rect-height',
             currentValue: ent.height,
-            labelPos: [ent.cx + sign * (hw + 9), ent.cy],
+            labelPos: rotate2DAround(
+              ent.cx + sign * (hw + 9),
+              ent.cy,
+              ent.cx,
+              ent.cy,
+              rot,
+            ),
           };
         }
       }
     } else if (ent.kind === 'circle') {
-      const distToRing = Math.abs(
-        Math.hypot(u - ent.cx, v - ent.cy) - ent.radius,
-      );
-      if (distToRing < bestDist) {
-        bestDist = distToRing;
+      const distCenter = Math.hypot(u - ent.cx, v - ent.cy);
+      const distToRing = Math.abs(distCenter - ent.radius);
+      // Allow clicking ring OR clicking inside the circle as a soft fallback
+      const effectiveDist =
+        distToRing < bestDist
+          ? distToRing
+          : distCenter <= ent.radius
+            ? Math.min(bestDist - 0.1, hitTolerance * 0.7)
+            : distToRing;
+      if (effectiveDist < bestDist) {
+        bestDist = effectiveDist;
         const hasRadiusDim = existingDims.some(
           (d) => d.entityId === ent.id && d.kind === 'circle-radius',
         );
@@ -421,7 +458,7 @@ function findDimensionCandidate(
   return best;
 }
 
-function getDimensionVisualGeometry(
+export function getDimensionVisualGeometry(
   dim: SketchDimension,
   entities: SketchEntity[],
 ): {
@@ -436,27 +473,30 @@ function getDimensionVisualGeometry(
   if (ent.kind === 'rectangle') {
     const hw = ent.width / 2;
     const hh = ent.height / 2;
+    const rot = ent.rotationDeg ?? 0;
+    const rotPt = (x: number, y: number): [number, number] =>
+      rotate2DAround(x, y, ent.cx, ent.cy, rot);
     if (dim.kind === 'rect-width') {
       const yLine = ent.cy + hh + off;
       return {
-        labelPos: [ent.cx, yLine],
+        labelPos: rotPt(ent.cx, yLine),
         leaderPoints: [
-          [ent.cx - hw, ent.cy + hh],
-          [ent.cx - hw, yLine],
-          [ent.cx + hw, yLine],
-          [ent.cx + hw, ent.cy + hh],
+          rotPt(ent.cx - hw, ent.cy + hh),
+          rotPt(ent.cx - hw, yLine),
+          rotPt(ent.cx + hw, yLine),
+          rotPt(ent.cx + hw, ent.cy + hh),
         ],
         prefix: 'W ',
       };
     }
     const xLine = ent.cx + hw + off;
     return {
-      labelPos: [xLine, ent.cy],
+      labelPos: rotPt(xLine, ent.cy),
       leaderPoints: [
-        [ent.cx + hw, ent.cy - hh],
-        [xLine, ent.cy - hh],
-        [xLine, ent.cy + hh],
-        [ent.cx + hw, ent.cy + hh],
+        rotPt(ent.cx + hw, ent.cy - hh),
+        rotPt(xLine, ent.cy - hh),
+        rotPt(xLine, ent.cy + hh),
+        rotPt(ent.cx + hw, ent.cy + hh),
       ],
       prefix: 'H ',
     };
@@ -716,6 +756,17 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
   const [dimHover, setDimHover] = useState<DimensionHitCandidate | null>(null);
   const [editingDim, setEditingDim] = useState<EditingDimDraft | null>(null);
   const [dragTarget, setDragTarget] = useState<DragTarget | null>(null);
+  const dimInputRef = useRef<HTMLInputElement | null>(null);
+  const { camera } = useThree();
+
+  useEffect(() => {
+    if (!editingDim) return;
+    const raf = requestAnimationFrame(() => {
+      dimInputRef.current?.focus();
+      dimInputRef.current?.select();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [editingDim?.id, editingDim?.kind]);
 
   const globalScope = useMemo(() => {
     const scope: Record<string, number> = {};
@@ -1225,11 +1276,16 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
     }
 
     if (sketchTool === 'dimension') {
+      const camDist = activeFrame
+        ? camera.position.distanceTo(new THREE.Vector3(...activeFrame.origin))
+        : camera.position.length();
+      const pickTol = Math.max(5.5, Math.min(30, camDist * 0.06));
       const cand = findDimensionCandidate(
         activeResolvedEntities,
         activeSketch.dimensions ?? [],
         snapped.rawU,
         snapped.rawV,
+        pickTol,
       );
       setDimHover(cand);
       onHudUpdate({
@@ -1237,8 +1293,8 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
         v: snapped.v,
         snapKind: snapped.snapKind,
         dimensionText: cand
-          ? `Smart Dim: ${cand.kind.replace('-', ' ')} (${cand.currentValue.toFixed(1)} mm)`
-          : 'Click any Line, Rectangle edge, Circle, or Arc to dimension',
+          ? `Smart Dim: ${cand.kind.replace('-', ' ')} (${cand.currentValue.toFixed(1)} mm) — Click to edit`
+          : 'Click any Line, Rectangle edge, Circle, Arc, Slot, Polygon, or Ellipse to dimension',
       });
       return;
     }
@@ -1267,11 +1323,16 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
     const { u, v, rawU, rawV } = snapped;
 
     if (sketchTool === 'dimension') {
+      const camDist = activeFrame
+        ? camera.position.distanceTo(new THREE.Vector3(...activeFrame.origin))
+        : camera.position.length();
+      const pickTol = Math.max(5.5, Math.min(30, camDist * 0.06));
       const cand = findDimensionCandidate(
         activeResolvedEntities,
         activeSketch.dimensions ?? [],
         rawU,
         rawV,
+        pickTol,
       );
       if (cand) {
         const existing = (activeSketch.dimensions ?? []).find(
@@ -1771,6 +1832,7 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
       {activeSketch && activeFrame && activeQuat && (
         <group position={activeFrame.origin} quaternion={activeQuat}>
           <mesh
+            position={[0, 0, 0.06]}
             onPointerMove={handlePlanePointerMove}
             onPointerDown={handlePlanePointerDown}
             onPointerUp={handlePlanePointerUp}
@@ -1904,9 +1966,15 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
                     center
                     zIndexRange={[20, 0]}
                   >
-                    <div className="flex items-center gap-1 rounded border border-pink-500/50 bg-[#15181e]/95 px-1.5 py-0.5 text-[10px] font-medium text-pink-200 shadow-md whitespace-nowrap">
+                    <div
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center gap-1 rounded border border-pink-500/50 bg-[#15181e]/95 px-1.5 py-0.5 text-[10px] font-medium text-pink-200 shadow-md whitespace-nowrap"
+                    >
                       <button
                         type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation();
                           setEditingDim({
@@ -1960,13 +2028,53 @@ export function SketchCanvas3D({ onHudUpdate }: SketchCanvas3DProps) {
                   e.preventDefault();
                   commitEditingDim();
                 }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
                 className="flex items-center gap-1.5 rounded-md border border-pink-400 bg-[#15181e] p-1.5 text-[11px] shadow-2xl"
               >
                 <span className="text-[10px] font-semibold uppercase text-pink-300">
-                  Dim
+                  {editingDim.kind === 'circle-diameter'
+                    ? 'Ø'
+                    : editingDim.kind === 'circle-radius'
+                      ? 'R'
+                      : 'Dim'}
                 </span>
+                {(editingDim.kind === 'circle-diameter' ||
+                  editingDim.kind === 'circle-radius') && (
+                  <button
+                    type="button"
+                    title="Toggle Diameter / Radius"
+                    onClick={() => {
+                      const nextKind: SketchDimensionKind =
+                        editingDim.kind === 'circle-diameter'
+                          ? 'circle-radius'
+                          : 'circle-diameter';
+                      const num = Number(editingDim.expression);
+                      const nextExpr =
+                        Number.isFinite(num) && num > 0
+                          ? String(
+                              Number(
+                                (nextKind === 'circle-radius'
+                                  ? num / 2
+                                  : num * 2
+                                ).toFixed(2),
+                              ),
+                            )
+                          : editingDim.expression;
+                      setEditingDim({
+                        ...editingDim,
+                        kind: nextKind,
+                        expression: nextExpr,
+                      });
+                    }}
+                    className="rounded border border-pink-500/40 bg-[#0f1115] px-1 py-0.5 text-[10px] font-semibold text-pink-200 hover:bg-pink-600/30 cursor-pointer"
+                  >
+                    Ø/R
+                  </button>
+                )}
                 <input
+                  ref={dimInputRef}
                   autoFocus
                   type="text"
                   value={editingDim.expression}

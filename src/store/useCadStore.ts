@@ -1158,6 +1158,13 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
 
       if (target.kind === 'part-studio') {
         const cachedBodies = state.partStudioMeshesById[target.id] ?? state.bodies;
+        const safeFeatures = Array.isArray(target.features) ? target.features : [];
+        const safeVars = Array.isArray(target.globalVariables)
+          ? target.globalVariables
+          : [];
+        const safeConfigs = Array.isArray(target.configurations)
+          ? target.configurations
+          : [];
         return {
           workspaceTabs: syncedTabs,
           activeTabId: target.id,
@@ -1165,22 +1172,22 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
           history: {
             past: [],
             present: {
-              features: structuredClone(target.features),
-              globalVariables: structuredClone(target.globalVariables),
+              features: structuredClone(safeFeatures),
+              globalVariables: structuredClone(safeVars),
             },
             future: [],
           },
-          configurations: structuredClone(target.configurations),
-          activeConfigurationId: target.activeConfigurationId,
-          partMaterialId: target.partMaterialId,
+          configurations: structuredClone(safeConfigs),
+          activeConfigurationId: target.activeConfigurationId ?? null,
+          partMaterialId: target.partMaterialId ?? 'aluminum-6061',
           bodies: cachedBodies,
           activeSketchId: null,
           pickingSketchPlane: false,
           pickingEdgesForFeatureId: null,
           pickingFacesForFeatureId: null,
           rollbackAfterFeatureId: null,
-          selection: target.features[0]
-            ? { kind: 'feature', featureId: target.features[0].id }
+          selection: safeFeatures[0]
+            ? { kind: 'feature', featureId: safeFeatures[0].id }
             : null,
         };
       }
@@ -1398,18 +1405,29 @@ export const useCadStore = create<CadStoreState>((set, get) => ({
   },
 
   hydrateSavedWorkspace: () => {
-    const saved = loadWorkspaceFromLocalStorage();
-    if (!saved) return false;
-    const first =
-      saved.tabs.find((t) => t.id === saved.activeTabId) ?? saved.tabs[0];
-    set({
-      projectName: saved.projectName,
-      workspaceTabs: saved.tabs,
-      activeTabId: '__reload__',
-      lastSavedAt: saved.savedAt,
-    });
-    get().switchWorkspaceTab(first.id);
-    return true;
+    try {
+      const saved = loadWorkspaceFromLocalStorage();
+      if (!saved) return false;
+      const first =
+        saved.tabs.find((t) => t.id === saved.activeTabId) ?? saved.tabs[0];
+      if (!first) return false;
+      set({
+        projectName: saved.projectName,
+        workspaceTabs: saved.tabs,
+        activeTabId: '__reload__',
+        lastSavedAt: saved.savedAt,
+      });
+      get().switchWorkspaceTab(first.id);
+      return true;
+    } catch (err) {
+      console.error('Failed to hydrate saved workspace, resetting:', err);
+      try {
+        window.localStorage.removeItem('vektorcad.workspace.v2');
+      } catch {
+        // ignore storage errors
+      }
+      return false;
+    }
   },
 
   persistWorkspaceSnapshot: () => {

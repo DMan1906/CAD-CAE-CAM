@@ -7,6 +7,30 @@
   </head>
   <body class="bg-[#0f1115] text-slate-200 antialiased overflow-hidden select-none">
     <div id="root"></div>
+    <script>
+      (function () {
+        function showBootError(title, msg) {
+          var root = document.getElementById('root');
+          if (!root || root.firstElementChild) return;
+          root.innerHTML =
+            '<div style="display:flex;height:100vh;width:100vw;align-items:center;justify-content:center;background:#0f1115;color:#e2e8f0;font-family:system-ui,sans-serif;padding:24px;">' +
+            '<div style="max-width:560px;background:#15181e;border:1px solid rgba(244,63,94,0.45);border-radius:10px;padding:20px;">' +
+            '<div style="font-weight:600;color:#fda4af;margin-bottom:8px;">' + title + '</div>' +
+            '<pre style="background:#0f1115;border:1px solid #2a303c;border-radius:6px;padding:12px;font-size:12px;color:#fecdd3;white-space:pre-wrap;overflow:auto;max-height:220px;margin:0 0 12px 0;">' +
+            String(msg || 'Unknown boot error').replace(/[<>&]/g, function (c) { return ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]); }) +
+            '</pre>' +
+            '<button onclick="try{localStorage.removeItem(\'vektorcad.workspace.v2\')}catch(e){};location.reload()" style="background:#0284c7;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;">Clear Saved Workspace &amp; Reload</button>' +
+            '</div></div>';
+        }
+        window.addEventListener('error', function (e) {
+          showBootError('VektorCAD Boot Error', (e && e.message) || 'Module load failure');
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          var reason = e && e.reason;
+          showBootError('VektorCAD Unhandled Error', (reason && (reason.stack || reason.message)) || String(reason));
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

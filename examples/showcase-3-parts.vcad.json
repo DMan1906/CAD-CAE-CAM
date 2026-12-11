@@ -2,7 +2,7 @@
   "format": "vektorcad-project",
   "version": 2,
   "projectName": "3-Part Gearbox Showcase",
-  "savedAt": "2026-12-11T08:39:02.561Z",
+  "savedAt": "2026-12-11T08:43:35.295Z",
   "activeTabId": "part-studio-1",
   "tabs": [
     {
@@ -287,7 +287,7 @@
         }
       ],
       "activeConfigurationId": "cfg-std",
-      "materialId": "aluminum-6061"
+      "partMaterialId": "aluminum-6061"
     },
     {
       "id": "part-studio-2",
@@ -464,7 +464,7 @@
         }
       ],
       "activeConfigurationId": "cfg-t1",
-      "materialId": "steel-1018"
+      "partMaterialId": "steel-1018"
     },
     {
       "id": "part-studio-3",
@@ -557,7 +557,7 @@
         }
       ],
       "activeConfigurationId": "cfg-b1",
-      "materialId": "stainless-304"
+      "partMaterialId": "stainless-304"
     },
     {
       "id": "asm-tab-1",

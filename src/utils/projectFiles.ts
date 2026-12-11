@@ -52,6 +52,79 @@ export function parseWorkspaceProject(rawJson: string): VektorProjectFileV2 {
       throw new Error('Invalid project file: malformed workspace tab entry.');
     }
   }
+  const normalizedTabs: WorkspaceTab[] = (obj.tabs as unknown[]).map((rawTab, idx) => {
+    const t = structuredClone(rawTab) as Record<string, unknown>;
+    if (t.kind === 'part-studio') {
+      return {
+        id: typeof t.id === 'string' && t.id ? t.id : `part-studio-${idx + 1}`,
+        kind: 'part-studio',
+        name:
+          typeof t.name === 'string' && t.name.trim()
+            ? t.name
+            : `Part Studio ${idx + 1}`,
+        features: Array.isArray(t.features) ? t.features : [],
+        globalVariables: Array.isArray(t.globalVariables) ? t.globalVariables : [],
+        configurations: Array.isArray(t.configurations) ? t.configurations : [],
+        activeConfigurationId:
+          typeof t.activeConfigurationId === 'string'
+            ? t.activeConfigurationId
+            : null,
+        partMaterialId:
+          typeof t.partMaterialId === 'string'
+            ? (t.partMaterialId as WorkspacePartStudioTab['partMaterialId'])
+            : 'aluminum-6061',
+      };
+    }
+    const asm =
+      t.assembly && typeof t.assembly === 'object'
+        ? (t.assembly as Record<string, unknown>)
+        : {};
+    const explode =
+      asm.explode && typeof asm.explode === 'object'
+        ? (asm.explode as Record<string, unknown>)
+        : {};
+    return {
+      id: typeof t.id === 'string' && t.id ? t.id : `asm-tab-${idx + 1}`,
+      kind: 'assembly',
+      name:
+        typeof t.name === 'string' && t.name.trim()
+          ? t.name
+          : `Assembly ${idx + 1}`,
+      assembly: {
+        id: typeof asm.id === 'string' && asm.id ? asm.id : `asm-${idx + 1}`,
+        name:
+          typeof asm.name === 'string' && asm.name.trim()
+            ? asm.name
+            : `Assembly ${idx + 1}`,
+        instances: Array.isArray(asm.instances) ? asm.instances : [],
+        mates: Array.isArray(asm.mates) ? asm.mates : [],
+        relations: Array.isArray(asm.relations) ? asm.relations : [],
+        groups: Array.isArray(asm.groups) ? asm.groups : [],
+        patterns: Array.isArray(asm.patterns) ? asm.patterns : [],
+        mirrors: Array.isArray(asm.mirrors) ? asm.mirrors : [],
+        namedPositions: Array.isArray(asm.namedPositions) ? asm.namedPositions : [],
+        configurations: Array.isArray(asm.configurations) ? asm.configurations : [],
+        activeConfigurationId:
+          typeof asm.activeConfigurationId === 'string'
+            ? asm.activeConfigurationId
+            : null,
+        assemblyFeatures: Array.isArray(asm.assemblyFeatures)
+          ? asm.assemblyFeatures
+          : [],
+        explode: {
+          enabled: Boolean(explode.enabled),
+          factor: typeof explode.factor === 'number' ? explode.factor : 0.65,
+          distanceScale:
+            typeof explode.distanceScale === 'number' ? explode.distanceScale : 55,
+          customVectors:
+            explode.customVectors && typeof explode.customVectors === 'object'
+              ? (explode.customVectors as Record<string, [number, number, number]>)
+              : {},
+        },
+      },
+    };
+  });
+
   return {
     format: 'vektorcad-project',
     version: 2,
@@ -64,8 +137,8 @@ export function parseWorkspaceProject(rawJson: string): VektorProjectFileV2 {
     activeTabId:
       typeof obj.activeTabId === 'string'
         ? obj.activeTabId
-        : (obj.tabs[0] as WorkspaceTab).id,
-    tabs: structuredClone(obj.tabs as WorkspaceTab[]),
+        : normalizedTabs[0].id,
+    tabs: normalizedTabs,
   };
 }
 
